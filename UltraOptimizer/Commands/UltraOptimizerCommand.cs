@@ -15,7 +15,7 @@ namespace UltraOptimizer.Commands
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "uo";
-        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | fargo | fargotrails | dust | bossdust | bg | shake | combattext | light | bright | bosslight | bosssound | antispiral | ownvis <0-100> | otherproj | status>";
+        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
         public override string Description => $"Quick runtime toggles and help for UltraOptimizer {GetVersionTag()}.";
 
         internal static string GetVersionTag()
@@ -23,7 +23,7 @@ namespace UltraOptimizer.Commands
             Mod mod = ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>();
             Version v = mod?.Version;
             if (v == null)
-                return "v5.0.4.9";
+                return "v5.0.5.0";
             bool isBeta = mod.DisplayName != null && mod.DisplayName.Contains("Beta", StringComparison.OrdinalIgnoreCase);
             return isBeta ? $"v{v} Beta" : $"v{v}";
         }
@@ -326,7 +326,137 @@ namespace UltraOptimizer.Commands
                     OptimizerCache.OwnWeaponVisibility = nextVis;
                     OptimizerCache.BumpConfigRevision();
                     string visDesc = nextVis >= 100 ? "full normal visibility" : (nextVis == 0 ? "hidden" : $"{nextVis}% faded");
-                    caller.Reply($"[UltraOptimizer] Own Weapon Visibility set to {nextVis}% ({visDesc}; pets, hooks & revive auras stay visible).", AccentColor);
+                    caller.Reply($"[UltraOptimizer] Own Weapon Visibility set to {nextVis}% ({visDesc}; minions have /{prefix} minionvis; pets, hooks & revive auras stay visible).", AccentColor);
+                    break;
+                }
+
+                case "minionvis":
+                case "minions":
+                case "summonvis":
+                case "sentryvis":
+                {
+                    int nextVis;
+                    if (args.Length < 2)
+                    {
+                        nextVis = OptimizerCache.MinionVisibility switch
+                        {
+                            >= 100 => 50,
+                            >= 50 => 25,
+                            >= 25 => 0,
+                            _ => 100
+                        };
+                    }
+                    else
+                    {
+                        string raw = args[1].Trim().TrimEnd('%');
+                        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+                        {
+                            caller.Reply($"[UltraOptimizer] Invalid visibility. Use /{prefix} minionvis <0-100> (e.g. 100 = normal, 50 = half fade, 0 = hidden).", Color.OrangeRed);
+                            return;
+                        }
+                        nextVis = Math.Clamp(parsed, 0, 100);
+                    }
+
+                    OptimizerCache.MinionVisibility = nextVis;
+                    OptimizerCache.BumpConfigRevision();
+                    string visDesc = nextVis >= 100 ? "full normal visibility" : (nextVis == 0 ? "hidden" : $"{nextVis}% faded");
+                    caller.Reply($"[UltraOptimizer] Minion & Sentry Visibility set to {nextVis}% ({visDesc}; weapons stay at {OptimizerCache.OwnWeaponVisibility}%).", AccentColor);
+                    break;
+                }
+
+                case "lightrate":
+                case "lightingrate":
+                case "tilelight":
+                {
+                    LightingUpdateRateMode nextRate;
+                    if (args.Length < 2)
+                    {
+                        nextRate = OptimizerCache.LightingUpdateRate switch
+                        {
+                            LightingUpdateRateMode.Auto => LightingUpdateRateMode.Full,
+                            LightingUpdateRateMode.Full => LightingUpdateRateMode.Half,
+                            LightingUpdateRateMode.Half => LightingUpdateRateMode.Third,
+                            _ => LightingUpdateRateMode.Auto
+                        };
+                    }
+                    else if (!TryParseLightingUpdateRate(args[1], out nextRate))
+                    {
+                        caller.Reply($"[UltraOptimizer] Invalid lighting update rate. Use /{prefix} lightrate <auto|full|half|third>.", Color.OrangeRed);
+                        return;
+                    }
+
+                    OptimizerCache.LightingUpdateRate = nextRate;
+                    OptimizerCache.BumpConfigRevision();
+                    string mpsNote = OptimizerCache.ShouldYieldMobilePerfLightingCadence
+                        ? " (yielded to MobilePerfSuite)"
+                        : string.Empty;
+                    caller.Reply(
+                        $"[UltraOptimizer] Tile Lighting Update Rate set to {nextRate} (effective: {OptimizerCache.EffectiveLightingUpdateRate}{mpsNote}).",
+                        AccentColor);
+                    break;
+                }
+
+                case "gore":
+                case "gibs":
+                case "goredetail":
+                {
+                    GoreDetailMode nextGore;
+                    if (args.Length < 2)
+                    {
+                        nextGore = OptimizerCache.GoreDetail switch
+                        {
+                            GoreDetailMode.Auto => GoreDetailMode.Vanilla,
+                            GoreDetailMode.Vanilla => GoreDetailMode.Reduced,
+                            GoreDetailMode.Reduced => GoreDetailMode.Off,
+                            _ => GoreDetailMode.Auto
+                        };
+                    }
+                    else if (!TryParseGoreDetail(args[1], out nextGore))
+                    {
+                        caller.Reply($"[UltraOptimizer] Invalid gore detail. Use /{prefix} gore <auto|vanilla|reduced|off>.", Color.OrangeRed);
+                        return;
+                    }
+
+                    OptimizerCache.GoreDetail = nextGore;
+                    OptimizerCache.BumpConfigRevision();
+                    caller.Reply(
+                        $"[UltraOptimizer] Gore & Gibs Detail set to {nextGore} (effective: {OptimizerCache.EffectiveGoreDetail}).",
+                        AccentColor);
+                    break;
+                }
+
+                case "bosssky":
+                case "bossskies":
+                case "sky":
+                {
+                    BossSkyDetailMode nextSky;
+                    if (args.Length < 2)
+                    {
+                        nextSky = OptimizerCache.BossSkyMode switch
+                        {
+                            BossSkyDetailMode.Full => BossSkyDetailMode.Reduced,
+                            BossSkyDetailMode.Reduced => BossSkyDetailMode.Off,
+                            _ => BossSkyDetailMode.Full
+                        };
+                    }
+                    else if (!TryParseBossSkyMode(args[1], out nextSky))
+                    {
+                        caller.Reply($"[UltraOptimizer] Invalid boss sky mode. Use /{prefix} bosssky <full|reduced|off>.", Color.OrangeRed);
+                        return;
+                    }
+
+                    OptimizerCache.BossSkyMode = nextSky;
+                    OptimizerCache.BumpConfigRevision();
+                    OptimizerCache.PendingGraphicsSync = true;
+                    string skyDesc = nextSky switch
+                    {
+                        BossSkyDetailMode.Reduced => "half-rate SkyManager.Update (zero flicker)",
+                        BossSkyDetailMode.Off => "modded boss CustomSkies disabled (calm biome skies kept)",
+                        _ => "all boss skies untouched"
+                    };
+                    caller.Reply(
+                        $"[UltraOptimizer] Modded Boss Sky Shaders set to {nextSky} ({skyDesc}).",
+                        AccentColor);
                     break;
                 }
 
@@ -720,7 +850,7 @@ namespace UltraOptimizer.Commands
                         ? (OptimizerCache.ShouldCooperateWithMobilePerf ? " | MPS=Coop" : " | MPS=Override")
                         : string.Empty;
                     caller.Reply(
-                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}/{OptimizerCache.DetectedRendererBackend} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | FPS~{OptimizerCache.MeasuredFps:0} | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | OwnVis={OptimizerCache.OwnWeaponVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
+                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}/{OptimizerCache.DetectedRendererBackend} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | FPS~{OptimizerCache.MeasuredFps:0} | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, Rate={OptimizerCache.EffectiveLightingUpdateRate}({OptimizerCache.LightingUpdateRate}), {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}, Gore={OptimizerCache.EffectiveGoreDetail}({OptimizerCache.GoreDetail})) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | BossSky={OptimizerCache.EffectiveBossSkyMode} | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | OwnVis={OptimizerCache.OwnWeaponVisibility}% | MinionVis={OptimizerCache.MinionVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
                         AccentColor);
 
                     string mpsDetected = OptimizerCache.HasMobilePerfSuite ? "YES" : "NO";
@@ -802,19 +932,23 @@ namespace UltraOptimizer.Commands
             caller.Reply($"  /{prefix} swingfx [auto|off|light|balanced|strong|minimal] - Weapon Trail & Swing FX (6 tiers)", HelpLineColor);
             caller.Reply($"  /{prefix} weaponcap [auto|off|light|balanced|strong|minimal] - Friendly Projectile Draw Cap (separate from boss)", HelpLineColor);
             caller.Reply($"  /{prefix} bosscap [auto|off|light|balanced|strong|minimal] - Boss Projectile Draw Cap (>320px clutter only)", HelpLineColor);
+            caller.Reply($"  /{prefix} bosssky [full|reduced|off] - Modded Boss Sky Shaders (full=normal, reduced=half-rate, off=disable)", HelpLineColor);
             caller.Reply($"  /{prefix} fargo [on|off] - Live toggle Optimize Fargo's Souls FX", HelpLineColor);
             caller.Reply($"  /{prefix} fargotrails [on|off] - Live toggle Fargo's Souls Direct Deathrays (0 RT switches)", HelpLineColor);
             caller.Reply($"  /{prefix} dust [off|boss|always] - Cycle or set Hide Dust (preserves 24 essential weapon dusts)", HelpLineColor);
             caller.Reply($"  /{prefix} bossdust - Quick toggle Hide Dust during boss fights", HelpLineColor);
+            caller.Reply($"  /{prefix} gore [auto|vanilla|reduced|off] - Set Gore & Gibs Detail", HelpLineColor);
             caller.Reply($"  /{prefix} bg - Toggle Hide Parallax Background ON/OFF (off by default)", HelpLineColor);
             caller.Reply($"  /{prefix} shake - Toggle Disable Mod Screenshake ON/OFF", HelpLineColor);
             caller.Reply($"  /{prefix} combattext [on|off] - Toggle Hide Damage & Combat Text", HelpLineColor);
             caller.Reply($"  /{prefix} light [auto|off|color|white|retro|trippy|bosswhite|bossretro|bosstrippy] - Set Lighting Style Override", HelpLineColor);
+            caller.Reply($"  /{prefix} lightrate [auto|full|half|third] - Set Tile Lighting Update Rate (60Hz/30Hz/20Hz)", HelpLineColor);
             caller.Reply($"  /{prefix} bright [1.00-1.06] - Cycle or set Ambient Brightness Boost (1.03 = Night Vision)", HelpLineColor);
             caller.Reply($"  /{prefix} bosslight [on|off] - Toggle Boss Lighting Guard (culls off-screen & caps boss light storms)", HelpLineColor);
             caller.Reply($"  /{prefix} bosssound [on|off] - Toggle Boss Sound Spam Throttle (caps one-shot boss audio bursts)", HelpLineColor);
             caller.Reply($"  /{prefix} antispiral [on|off] - Toggle Smooth Low-FPS Slowdown (seamless slowdown below 60 FPS, no mode ping-pong)", HelpLineColor);
             caller.Reply($"  /{prefix} ownvis [0-100] - Set your own weapon visibility percentage (100=normal, 0=hidden)", HelpLineColor);
+            caller.Reply($"  /{prefix} minionvis [0-100] - Set your own minion & sentry visibility percentage (100=normal, 0=hidden)", HelpLineColor);
             caller.Reply($"  /{prefix} otherproj [on|off] - Toggle Hide Other Players' Weapons, Particles & Audio", HelpLineColor);
             caller.Reply($"  /{prefix} status - Show live FPS, profile, hardware GPU/CPU/renderer, stress stage, lighting, dust, MobilePerfSuite, HFS & conflict status", HelpLineColor);
             caller.Reply("  Tip: Chat commands apply live for this session; open Mod Config -> UltraOptimizer Settings to save permanently.", HintColor);
@@ -1105,13 +1239,107 @@ namespace UltraOptimizer.Commands
                     return false;
             }
         }
+
+        private static bool TryParseLightingUpdateRate(string arg, out LightingUpdateRateMode mode)
+        {
+            switch (arg.Trim().ToLowerInvariant())
+            {
+                case "auto":
+                case "default":
+                    mode = LightingUpdateRateMode.Auto;
+                    return true;
+                case "full":
+                case "vanilla":
+                case "60":
+                case "60hz":
+                case "1":
+                    mode = LightingUpdateRateMode.Full;
+                    return true;
+                case "half":
+                case "30":
+                case "30hz":
+                case "2":
+                    mode = LightingUpdateRateMode.Half;
+                    return true;
+                case "third":
+                case "20":
+                case "20hz":
+                case "3":
+                    mode = LightingUpdateRateMode.Third;
+                    return true;
+                default:
+                    mode = LightingUpdateRateMode.Auto;
+                    return false;
+            }
+        }
+
+        private static bool TryParseGoreDetail(string arg, out GoreDetailMode mode)
+        {
+            switch (arg.Trim().ToLowerInvariant())
+            {
+                case "auto":
+                case "default":
+                    mode = GoreDetailMode.Auto;
+                    return true;
+                case "vanilla":
+                case "full":
+                case "on":
+                case "1":
+                    mode = GoreDetailMode.Vanilla;
+                    return true;
+                case "reduced":
+                case "low":
+                case "half":
+                case "2":
+                    mode = GoreDetailMode.Reduced;
+                    return true;
+                case "off":
+                case "none":
+                case "0":
+                case "disable":
+                    mode = GoreDetailMode.Off;
+                    return true;
+                default:
+                    mode = GoreDetailMode.Auto;
+                    return false;
+            }
+        }
+
+        private static bool TryParseBossSkyMode(string arg, out BossSkyDetailMode mode)
+        {
+            switch (arg.Trim().ToLowerInvariant())
+            {
+                case "full":
+                case "vanilla":
+                case "on":
+                case "all":
+                case "0":
+                    mode = BossSkyDetailMode.Full;
+                    return true;
+                case "reduced":
+                case "half":
+                case "low":
+                case "1":
+                    mode = BossSkyDetailMode.Reduced;
+                    return true;
+                case "off":
+                case "none":
+                case "disable":
+                case "2":
+                    mode = BossSkyDetailMode.Off;
+                    return true;
+                default:
+                    mode = BossSkyDetailMode.Full;
+                    return false;
+            }
+        }
     }
 
     public class UltraOptimizerAliasCommand : ModCommand
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "ou";
-        public override string Usage => "/ou <help | profile | particles | swordfx | swingfx | weaponcap | bosscap | fargo | fargotrails | dust | bossdust | bg | shake | combattext | light | bright | bosslight | bosssound | antispiral | proj <0-3> | projboss | otherproj | status>";
+        public override string Usage => "/ou <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
         public override string Description => $"Typo-friendly alias for /uo (UltraOptimizer {UltraOptimizerCommand.GetVersionTag()}).";
 
         public override void Action(CommandCaller caller, string input, string[] args)

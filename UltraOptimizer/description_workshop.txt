@@ -11,7 +11,15 @@ UltraOptimizer is engineered to keep heavy modded Terraria playable and stable o
 [*][b]Lighting & Brightness Controls ([code]/uo light[/code], [code]/uo bright[/code]):[/b] Keeps exploration bright on Mobile/PC by default (strips dust lighting during bosses and on Ultra-Low/MaxFPS), adds a zero-cost 1.00-1.06x Ambient Brightness Boost, opt-in Retro/Trippy/Boss lighting overrides, and off-screen boss lighting culling.
 [*][b]Luminance Idle & Everyday Gameplay Overhaul (100% Visually Lossless):[/b] Eliminates idle pixelation render-target swaps/blits, idle particle parallel dispatches and empty SpriteBatch flushes, per-frame ScreenShakeSystem allocations, and per-hit InternalBalancingManager allocations during normal non-boss gameplay.
 [*][b]Heavy Boss Overhaul (WotG, WoTM, Calamity, Infernum):[/b] Boss Render-Target Cadence throttling (2x/3x with warmup and auto-GC recovery), safe far-offscreen hostile projectile draw culling (+320px buffer; lasers, beams, and telegraphs strictly preserved), boss sound-storm throttling, cosmetic distortion guards, and automatic live config syncing (fully restored on exit/unload).
-[*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (39 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
+[*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (43 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
+[/list]
+
+[h2]Changelog - v5.0.5.0 (Minion Visibility, Lighting Rate, Gore Detail &amp; Boss Sky Controls)[/h2]
+[list]
+[*][b]Minion &amp; Sentry Visibility Slider ([code]MinionVisibility[/code], [code]/uo minionvis 0-100[/code], Live):[/b] Separate exact-linear 0-100% visibility slider for your own minions, sentries, and minion/sentry shots — split cleanly from [code]OwnWeaponVisibility[/code] so summoners can dim or hide screen-filling summons without hiding whips or active weapons.
+[*][b]Tile Lighting Update Rate ([code]LightingUpdateRate[/code], [code]/uo lightrate[/code], Live):[/b] Standalone 60 Hz ([code]Full[/code]), 30 Hz ([code]Half[/code]), and 20 Hz ([code]Third[/code]) [code]Lighting.LightTiles[/code] cadence connected to your Performance Profile and CPU tier, with camera-shift safety guards and automatic yielding to [code]MobilePerfSuite[/code].
+[*][b]Gore &amp; Gibs Detail ([code]GoreDetail[/code], [code]/uo gore[/code], Live):[/b] Profile and Adaptive FPS connected gore control ([code]Auto[/code] / [code]Vanilla[/code] / [code]Reduced[/code] / [code]Off[/code]) for capping active gibs, speeding up fadeout, or disabling gore completely while cooperating cleanly with [code]MobilePerfSuite[/code].
+[*][b]Modded Boss Sky Shaders ([code]BossSkyMode[/code], [code]/uo bosssky[/code], Live, Opt-In):[/b] Defaults to [code]Full[/code] (all boss skies untouched). [code]Reduced[/code] throttles [code]SkyManager.Update[/code] to half-rate during active modded boss skies (zero flicker), and [code]Off[/code] cleanly blocks/deactivates heavy modded boss [code]CustomSky[/code] shaders (Calamity, Infernum, Wrath of the Gods, WoTM, Catalyst, Overhaul, etc.) while preserving normal biome skies during exploration.
 [/list]
 
 [h2]Changelog - v5.0.4.9 (Final Audit Polish)[/h2]

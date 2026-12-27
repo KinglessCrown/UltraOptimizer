@@ -126,6 +126,29 @@ Configs: {
 		Off.Label: Off (Full Slow-Mo)
 	}
 
+	LightingUpdateRateMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Profile + CPU)
+		Full.Label: Full (60 Hz Vanilla)
+		Half.Label: Half (30 Hz)
+		Third.Label: Third (20 Hz, Max FPS)
+	}
+
+	GoreDetailMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Profile + Adaptive)
+		Vanilla.Label: Vanilla (Full Gore)
+		Reduced.Label: Reduced (Capped + Fast Fade)
+		Off.Label: Off (No Gore)
+	}
+
+	BossSkyDetailMode: {
+		Tooltip: ""
+		Full.Label: Full (All Boss Skies)
+		Reduced.Label: Reduced (Half-Rate Update)
+		Off.Label: Off (Disable Boss Skies)
+	}
+
 	Headers: {
 		VisualsAndWorld: "[i:9] World & Environment"
 		WeaponEffects: "[i:3099] Weapon & Projectile Effects"
@@ -168,7 +191,12 @@ Configs: {
 
 		OwnWeaponVisibility: {
 			Label: Own Weapon Visibility (%)
-			Tooltip: Controls how visible your own weapon projectiles and held weapon are (100% = full normal visibility, 1-99% = smooth fade across vanilla and modded weapons, 0% = completely hidden). Pets, hooks, kites, and revive auras stay visible. (/uo ownvis 0-100)
+			Tooltip: Controls how visible your own weapon projectiles and held weapon are (100% = full normal visibility, 1-99% = exact linear fade across vanilla and modded weapons, 0% = completely hidden). Minions & sentries have their own slider below; pets, hooks, kites, and revive auras stay visible. (/uo ownvis 0-100)
+		}
+
+		MinionVisibility: {
+			Label: Minion & Sentry Visibility (%)
+			Tooltip: Controls how visible your own minions, sentries, and summon projectiles are independently of your active weapons (100% = normal, 1-99% = exact linear fade, 0% = completely hidden). Pets, hooks, and revive auras stay visible. (/uo minionvis 0-100)
 		}
 
 		HideOtherPlayerProjectiles: {
@@ -193,12 +221,12 @@ Configs: {
 
 		Visuals: {
 			Label: Visuals, Weapons & Mod FX
-			Tooltip: World detail, background parallax, dust/debuff FX, screen filters, entity culling, projectile afterimages, weapon FX, and Fargo/Calamity optimizers.
+			Tooltip: World detail, background parallax, lighting update rate, gore detail, dust/debuff FX, screen filters, entity culling, projectile afterimages, weapon FX, and Fargo/Calamity optimizers.
 		}
 
 		BossesAndAdvanced: {
 			Label: Bosses, Adaptive FPS & Engine
-			Tooltip: Boss projectile caps, Fargo direct deathrays, Luminance shaders, boss lighting/audio/RT hooks, Adaptive FPS scaling, Frame Skip, and launcher compatibility.
+			Tooltip: Boss projectile caps, modded boss sky shaders, Fargo direct deathrays, Luminance shaders, boss lighting/audio/RT hooks, Adaptive FPS scaling, Frame Skip, and launcher compatibility.
 		}
 
 		CustomParticles: {
@@ -218,6 +246,16 @@ Configs: {
 		BackgroundParallax: {
 			Label: Surface Background Parallax
 			Tooltip: Cuts full-screen surface parallax overdraw layers while preserving sky gradients and 100% of boss CustomSkies (zero conflict with MobilePerfSuite). Auto follows your Profile, Adaptive FPS, GPU family (Mali/PowerVR/Adreno), and renderer (GLES/ANGLE/Vulkan).
+		}
+
+		LightingUpdateRate: {
+			Label: Tile Lighting Update Rate
+			Tooltip: Controls how often Terraria recalculates the tile lightmap (Full = 60 Hz, Half = 30 Hz, Third = 20 Hz). Auto adapts to your Profile and CPU tier while automatically yielding to tML Pocket Launcher MobilePerfSuite when active. (/uo lightrate)
+		}
+
+		GoreDetail: {
+			Label: Gore & Gibs Detail
+			Tooltip: Controls enemy death gibs and gore entities (Vanilla = full, Reduced = lower cap + faster fadeout, Off = disable gore). Auto follows your Performance Profile and Adaptive FPS (Vanilla on Flagship/PC, Vanilla, and calm Mobile). (/uo gore)
 		}
 
 		DustLightingMode: {
@@ -282,6 +320,11 @@ Configs: {
 		BossProjectileFxCap: {
 			Label: Boss Projectile Draw Cap
 			Tooltip: Optional draw cap for distant non-beam hostile boss clutter past 320px (separate from Friendly Projectile Draw Cap; close hazards and all beams/telegraphs stay 100% visible). In Auto, stays Off so on-screen boss projectiles are never hidden; off-screen boss projectiles are still culled automatically. (/uo bosscap)
+		}
+
+		BossSkyMode: {
+			Label: Modded Boss Sky Shaders
+			Tooltip: Opt-in control for heavy modded boss CustomSky backgrounds (Calamity, Infernum, Wrath of the Gods, WoTM, Catalyst, Overhaul). Full (default) keeps all boss skies untouched; Reduced halves SkyManager.Update overhead with zero flicker; Off disables modded boss sky shaders for max GPU FPS while preserving calm biome skies. (/uo bosssky)
 		}
 
 		FargoDirectTrails: {

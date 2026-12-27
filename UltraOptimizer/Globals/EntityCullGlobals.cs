@@ -483,12 +483,35 @@ namespace UltraOptimizer.Globals
         private static int _fadedOwnProjIndex = -1;
         private static int _fadedOwnProjOrigAlpha;
 
+        internal static bool IsOwnMinionOrSentryProjectile(Projectile projectile)
+        {
+            if (projectile == null || projectile.hostile || projectile.bobber || projectile.owner != Main.myPlayer)
+                return false;
+
+            if (projectile.minion || projectile.sentry)
+                return true;
+
+            int type = projectile.type;
+            bool[] minionShot = ProjectileID.Sets.MinionShot;
+            if ((uint)type < (uint)minionShot.Length && minionShot[type])
+                return true;
+
+            bool[] sentryShot = ProjectileID.Sets.SentryShot;
+            if ((uint)type < (uint)sentryShot.Length && sentryShot[type])
+                return true;
+
+            return false;
+        }
+
         internal static bool IsOwnWeaponProjectile(Projectile projectile)
         {
             if (projectile == null || projectile.hostile || projectile.bobber)
                 return false;
 
             if (projectile.owner != Main.myPlayer)
+                return false;
+
+            if (IsOwnMinionOrSentryProjectile(projectile))
                 return false;
 
             int type = projectile.type;
@@ -500,6 +523,20 @@ namespace UltraOptimizer.Globals
                 return false;
 
             return _reviveAuraType == -1 || type != _reviveAuraType;
+        }
+
+        internal static int GetOwnProjectileVisibility(Projectile projectile, int ownWeaponVis, int minionVis)
+        {
+            if (projectile == null || projectile.hostile || projectile.bobber || projectile.owner != Main.myPlayer)
+                return 100;
+
+            if (IsOwnMinionOrSentryProjectile(projectile))
+                return minionVis;
+
+            if (ownWeaponVis >= 100)
+                return 100;
+
+            return IsOwnWeaponProjectile(projectile) ? ownWeaponVis : 100;
         }
 
         internal static void RestoreOwnWeaponDrawState(Projectile projectile)
@@ -538,18 +575,23 @@ namespace UltraOptimizer.Globals
             int friendlyCap = OptimizerCache.ActiveFriendlyProjDensityCap;
             int hostileCap = OptimizerCache.ActiveHostileProjDensityCap;
             int ownVis = OptimizerCache.OwnWeaponVisibility;
+            int minionVis = OptimizerCache.MinionVisibility;
             bool hideOtherVis = OptimizerCache.HideOtherPlayerProjectiles && !OptimizerCache.ShouldYieldMobilePerfOtherPlayerProjVisuals;
             if (!OptimizerCache.ActiveFriendlyProjCull &&
                 !OptimizerCache.ActiveHostileProjCull &&
                 !hideOtherVis &&
                 ownVis >= 100 &&
+                minionVis >= 100 &&
                 friendlyCap == 0 &&
                 hostileCap == 0)
             {
                 return true;
             }
 
-            if (ownVis == 0 && IsOwnWeaponProjectile(projectile))
+            int targetVis = (ownVis < 100 || minionVis < 100)
+                ? GetOwnProjectileVisibility(projectile, ownVis, minionVis)
+                : 100;
+            if (targetVis == 0)
                 return MarkDrawSkipped(projectile);
 
             if (hideOtherVis && IsHiddenOtherPlayerProjectile(projectile))
@@ -603,10 +645,10 @@ namespace UltraOptimizer.Globals
                 }
             }
 
-            if (ownVis > 0 && ownVis < 100 && IsOwnWeaponProjectile(projectile))
+            if (targetVis > 0 && targetVis < 100)
             {
                 if (OptimizerCache.OwnWeaponEntityDrawHooksActive)
-                    OptimizerCache.ActiveOwnWeaponDrawAlpha = ownVis * 0.01f;
+                    OptimizerCache.ActiveOwnWeaponDrawAlpha = targetVis * 0.01f;
             }
             else if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
             {
@@ -618,16 +660,18 @@ namespace UltraOptimizer.Globals
 
         public override bool PreDraw(Projectile projectile, ref Color lightColor)
         {
-            // Zero-work fast exit when culling, density cap, trail trim, own visibility, and MP hide are all inactive
+            // Zero-work fast exit when culling, density cap, trail trim, own/minion visibility, and MP hide are all inactive
             int friendlyCap = OptimizerCache.ActiveFriendlyProjDensityCap;
             int hostileCap = OptimizerCache.ActiveHostileProjDensityCap;
             int trailKeepLen = OptimizerCache.ActiveWeaponTrailKeepLen;
             int ownVis = OptimizerCache.OwnWeaponVisibility;
+            int minionVis = OptimizerCache.MinionVisibility;
             bool hideOtherVis = OptimizerCache.HideOtherPlayerProjectiles && !OptimizerCache.ShouldYieldMobilePerfOtherPlayerProjVisuals;
             if (!OptimizerCache.ActiveFriendlyProjCull &&
                 !OptimizerCache.ActiveHostileProjCull &&
                 !hideOtherVis &&
                 ownVis >= 100 &&
+                minionVis >= 100 &&
                 friendlyCap == 0 &&
                 hostileCap == 0 &&
                 trailKeepLen == 0)
@@ -641,7 +685,10 @@ namespace UltraOptimizer.Globals
             if (WasDrawSkippedThisFrame(projectile.whoAmI))
                 return false;
 
-            if (ownVis == 0 && IsOwnWeaponProjectile(projectile))
+            int targetVis = (ownVis < 100 || minionVis < 100)
+                ? GetOwnProjectileVisibility(projectile, ownVis, minionVis)
+                : 100;
+            if (targetVis == 0)
                 return MarkDrawSkipped(projectile);
 
             // 0. Dedicated multiplayer toggle: hide other players' projectiles (yields visual hide to MobilePerfSuite mpHideAtk when active)
@@ -761,10 +808,10 @@ namespace UltraOptimizer.Globals
                 }
             }
 
-            // 5. Player's Own Weapon Visibility slider (1..99% exact linear 1x fade across vanilla + modded weapons)
-            if (ownVis > 0 && ownVis < 100 && IsOwnWeaponProjectile(projectile))
+            // 5. Player's Own Weapon & Minion Visibility sliders (1..99% exact linear 1x fade)
+            if (targetVis > 0 && targetVis < 100)
             {
-                float scale = ownVis * 0.01f;
+                float scale = targetVis * 0.01f;
                 if (OptimizerCache.OwnWeaponEntityDrawHooksActive)
                 {
                     // Exact 1x alpha scaling via EntitySpriteDraw hooks (no double/triple lightColor+alpha compounding)

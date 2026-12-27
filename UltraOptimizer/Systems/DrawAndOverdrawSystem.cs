@@ -37,6 +37,8 @@ namespace UltraOptimizer.Systems
         private delegate void HookEntitySpriteDrawVec(OrigEntitySpriteDrawVec orig, Texture2D texture, Vector2 position, Rectangle? sourceRectangle, Color color, float rotation, Vector2 origin, Vector2 scale, SpriteEffects effects, float worthless);
         private delegate void OrigEntitySpriteDrawData(DrawData data);
         private delegate void HookEntitySpriteDrawData(OrigEntitySpriteDrawData orig, DrawData data);
+        private delegate void OrigSkyManagerUpdate(SkyManager self, GameTime gameTime);
+        private delegate void HookSkyManagerUpdate(OrigSkyManagerUpdate orig, SkyManager self, GameTime gameTime);
 
         private static readonly string[] CosmeticFilterKeys =
         {
@@ -95,7 +97,13 @@ namespace UltraOptimizer.Systems
         private static string[] _validShakeFilterKeys = Array.Empty<string>();
         private static Filter[] _validShakeFilters = Array.Empty<Filter>();
         private static CustomSky[] _protectedBossSkies = Array.Empty<CustomSky>();
+        private static string[] _protectedBossSkyKeys = Array.Empty<string>();
         private static CustomSky[] _bossActiveProtectedSkies = Array.Empty<CustomSky>();
+        private static string[] _bossActiveProtectedSkyKeys = Array.Empty<string>();
+        private static readonly HashSet<string> AlwaysBossSkyKeySet = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<CustomSky> AlwaysBossSkySet = new();
+        private static readonly HashSet<string> BossActiveSkyKeySet = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<CustomSky> BossActiveSkySet = new();
 
         private static readonly string[] AlwaysProtectedBossSkyTokens =
         {
@@ -111,6 +119,9 @@ namespace UltraOptimizer.Systems
         private static bool _wasBlockingCosmeticFilters;
         private static bool _wasBlockingWeatherOverlays;
         private static bool _wasBlockingShakeFilters;
+        private static bool _wasBlockingBossSkies;
+        private static Hook _bossSkyUpdateHook;
+        private static bool _bossSkyUpdateAttachAttempted;
 
         private static Func<WaterfallManager, int> _getWaterfallCurrentMax;
         private static Action<WaterfallManager, int> _setWaterfallCurrentMax;
@@ -332,6 +343,32 @@ namespace UltraOptimizer.Systems
             return false;
         }
 
+        private static bool ShouldBlockModdedBossSkyName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || Main.gameMenu || !OptimizerCache.ConfigLoaded)
+                return false;
+            if (OptimizerCache.EffectiveBossSkyMode != BossSkyDetailMode.Off)
+                return false;
+            if (AlwaysBossSkyKeySet.Contains(name))
+                return true;
+            if (OptimizerCache.AnyBossAlive && BossActiveSkyKeySet.Contains(name))
+                return true;
+            return false;
+        }
+
+        private static bool ShouldBlockModdedBossSkyInstance(CustomSky sky)
+        {
+            if (sky == null || Main.gameMenu || !OptimizerCache.ConfigLoaded)
+                return false;
+            if (OptimizerCache.EffectiveBossSkyMode != BossSkyDetailMode.Off)
+                return false;
+            if (AlwaysBossSkySet.Contains(sky))
+                return true;
+            if (OptimizerCache.AnyBossAlive && BossActiveSkySet.Contains(sky))
+                return true;
+            return false;
+        }
+
         private static void OnFilterManagerActivate(
             Action<FilterManager, Filter, Vector2> orig,
             FilterManager self,
@@ -361,7 +398,7 @@ namespace UltraOptimizer.Systems
             Vector2 position,
             object[] args)
         {
-            if (ShouldBlockAmbientSkyName(name))
+            if (ShouldBlockAmbientSkyName(name) || ShouldBlockModdedBossSkyName(name))
                 return;
             orig(self, name, position, args);
         }
@@ -372,7 +409,7 @@ namespace UltraOptimizer.Systems
             CustomSky effect,
             Vector2 position)
         {
-            if (ShouldBlockAmbientSkyInstance(effect))
+            if (ShouldBlockAmbientSkyInstance(effect) || ShouldBlockModdedBossSkyInstance(effect))
                 return;
             orig(self, effect, position);
         }
@@ -444,7 +481,8 @@ namespace UltraOptimizer.Systems
                  OptimizerCache.ActiveFriendlyProjCull ||
                  OptimizerCache.ActiveHostileProjCull ||
                  OptimizerCache.HideOtherPlayerProjectiles ||
-                 OptimizerCache.OwnWeaponVisibility == 0) &&
+                 OptimizerCache.OwnWeaponVisibility == 0 ||
+                 OptimizerCache.MinionVisibility == 0) &&
                 global::UltraOptimizer.Globals.OptimizerGlobalProjectile.WasDrawSkippedThisFrame(projectile.whoAmI))
             {
                 if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
@@ -559,9 +597,15 @@ namespace UltraOptimizer.Systems
 
             // Protect all boss & dimension CustomSky layers (Calamity DoG/Yharon/SCal/Exo, Infernum, WotG,
             // WoTM, Catalyst, CalamityHunt, Overhaul) from HideBackground / DisableBackgroundDuringBoss so
-            // boss backgrounds never go black regardless of settings.
+            // boss backgrounds never go black regardless of settings (unless user opts into BossSkyMode = Off).
             var pbRefs = new List<CustomSky>(48);
+            var pbKeys = new List<string>(48);
             var bossRefs = new List<CustomSky>(32);
+            var bossKeys = new List<string>(32);
+            AlwaysBossSkyKeySet.Clear();
+            AlwaysBossSkySet.Clear();
+            BossActiveSkyKeySet.Clear();
+            BossActiveSkySet.Clear();
             try
             {
                 if (SkyManager.Instance != null)
@@ -612,11 +656,17 @@ namespace UltraOptimizer.Systems
                             if (alwaysProtected)
                             {
                                 pbRefs.Add(sky);
+                                pbKeys.Add(key);
+                                AlwaysBossSkyKeySet.Add(key);
+                                AlwaysBossSkySet.Add(sky);
                             }
                             else if (!ns.StartsWith("Terraria.", StringComparison.Ordinal))
                             {
                                 // Protect any other modded CustomSky while a boss is alive (catches renamed/new boss skies)
                                 bossRefs.Add(sky);
+                                bossKeys.Add(key);
+                                BossActiveSkyKeySet.Add(key);
+                                BossActiveSkySet.Add(sky);
                             }
                         }
                     }
@@ -624,7 +674,9 @@ namespace UltraOptimizer.Systems
             }
             catch { }
             _protectedBossSkies = pbRefs.ToArray();
+            _protectedBossSkyKeys = pbKeys.ToArray();
             _bossActiveProtectedSkies = bossRefs.ToArray();
+            _bossActiveProtectedSkyKeys = bossKeys.ToArray();
 
             _ambienceSky = null;
             _lanternSky = null;
@@ -687,6 +739,7 @@ namespace UltraOptimizer.Systems
             _wasBlockingCosmeticFilters = false;
             _wasBlockingWeatherOverlays = false;
             _wasBlockingShakeFilters = false;
+            _wasBlockingBossSkies = false;
         }
 
         public override void ModifyTransformMatrix(ref SpriteViewMatrix Transform)
@@ -761,18 +814,22 @@ namespace UltraOptimizer.Systems
                 ApplyGraphicsOverrides();
             }
 
+            BossSkyDetailMode bossSkyMode = OptimizerCache.EffectiveBossSkyMode;
             bool blockCosmeticFilters = !skipVisualCuts && OptimizerCache.DisableCosmeticScreenFilters;
             bool blockWeatherOverlays = !skipVisualCuts && OptimizerCache.DisableWeatherOverlays;
             bool blockAmbientSkies = !skipVisualCuts && OptimizerCache.DisableAmbientSkyEntities;
             bool blockShakeFilters = !OptimizerCache.PreserveVanillaVisuals && OptimizerCache.DisableScreenshake;
+            bool blockBossSkies = bossSkyMode == BossSkyDetailMode.Off;
 
             bool reenableCosmeticFilters = _wasBlockingCosmeticFilters && !blockCosmeticFilters;
             bool reenableWeatherOverlays = _wasBlockingWeatherOverlays && !blockWeatherOverlays;
             bool reenableShakeFilters = _wasBlockingShakeFilters && !blockShakeFilters;
-            bool blockingStateChanged = reenableCosmeticFilters || reenableWeatherOverlays || reenableShakeFilters ||
+            bool reenableBossSkies = _wasBlockingBossSkies && !blockBossSkies;
+            bool blockingStateChanged = reenableCosmeticFilters || reenableWeatherOverlays || reenableShakeFilters || reenableBossSkies ||
                 blockCosmeticFilters != _wasBlockingCosmeticFilters ||
                 blockWeatherOverlays != _wasBlockingWeatherOverlays ||
-                blockShakeFilters != _wasBlockingShakeFilters;
+                blockShakeFilters != _wasBlockingShakeFilters ||
+                blockBossSkies != _wasBlockingBossSkies;
 
             // Source OnActivate/Activate hooks prevent blocked effects from entering active draw lists;
             // run a one-time cleanup sweep on world/config/boss/toggle transitions so newly blocked effects clear
@@ -781,17 +838,24 @@ namespace UltraOptimizer.Systems
             if (_pendingOneTimeEffectSweep ||
                 bossStateChanged ||
                 blockingStateChanged ||
-                ((blockCosmeticFilters || blockWeatherOverlays || blockShakeFilters) && !_activateHooksAttached && tick % 30 == 4))
+                ((blockCosmeticFilters || blockWeatherOverlays || blockShakeFilters || blockBossSkies) && !_activateHooksAttached && tick % 30 == 4))
             {
                 _pendingOneTimeEffectSweep = false;
                 DeactivateBlockedEffectsOnce(
                     blockCosmeticFilters || reenableCosmeticFilters,
                     blockWeatherOverlays || reenableWeatherOverlays,
                     blockShakeFilters || reenableShakeFilters,
-                    blockAmbientSkies);
+                    blockAmbientSkies,
+                    blockBossSkies || reenableBossSkies);
                 _wasBlockingCosmeticFilters = blockCosmeticFilters;
                 _wasBlockingWeatherOverlays = blockWeatherOverlays;
                 _wasBlockingShakeFilters = blockShakeFilters;
+                _wasBlockingBossSkies = blockBossSkies;
+            }
+
+            if (bossSkyMode == BossSkyDetailMode.Reduced && !_bossSkyUpdateAttachAttempted)
+            {
+                EnsureBossSkyUpdateHookAttached();
             }
 
             if (graphicsSyncNow || bossStateChanged || tick % 20 == 2)
@@ -823,8 +887,8 @@ namespace UltraOptimizer.Systems
             }
 
             if (!_ownWeaponEntityDrawAttachAttempted &&
-                OptimizerCache.OwnWeaponVisibility > 0 &&
-                OptimizerCache.OwnWeaponVisibility < 100)
+                ((OptimizerCache.OwnWeaponVisibility > 0 && OptimizerCache.OwnWeaponVisibility < 100) ||
+                 (OptimizerCache.MinionVisibility > 0 && OptimizerCache.MinionVisibility < 100)))
             {
                 EnsureOwnWeaponEntityDrawHooksAttached();
             }
@@ -835,7 +899,43 @@ namespace UltraOptimizer.Systems
                 ApplyGraphicsOverrides();
                 SyncLightingMode();
             }
+        }
 
+        private void EnsureBossSkyUpdateHookAttached()
+        {
+            if (_bossSkyUpdateAttachAttempted || Main.dedServ)
+                return;
+
+            _bossSkyUpdateAttachAttempted = true;
+            try
+            {
+                const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+                MethodInfo skyUpdate = typeof(SkyManager).GetMethod("Update", iFlags, null, new[] { typeof(GameTime) }, null);
+                if (skyUpdate != null && skyUpdate.ReturnType == typeof(void))
+                {
+                    _bossSkyUpdateHook = new Hook(skyUpdate, (HookSkyManagerUpdate)OnSkyManagerUpdate);
+                    Mod.Logger.Info("DrawAndOverdraw: BossSkyMode Reduced SkyManager.Update half-rate throttle active.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"DrawAndOverdraw BossSkyMode SkyManager.Update hook skipped: {ex.Message}");
+                _bossSkyUpdateHook = null;
+            }
+        }
+
+        private static void OnSkyManagerUpdate(OrigSkyManagerUpdate orig, SkyManager self, GameTime gameTime)
+        {
+            if (!Main.gameMenu &&
+                OptimizerCache.ConfigLoaded &&
+                OptimizerCache.EffectiveBossSkyMode == BossSkyDetailMode.Reduced &&
+                (Main.GameUpdateCount & 1u) != 0u &&
+                IsProtectedBossSkyActive())
+            {
+                return;
+            }
+
+            orig(self, gameTime);
         }
 
         private static bool IsWeaponItem(Item item)
@@ -1340,6 +1440,7 @@ namespace UltraOptimizer.Systems
             _wasBlockingCosmeticFilters = false;
             _wasBlockingWeatherOverlays = false;
             _wasBlockingShakeFilters = false;
+            _wasBlockingBossSkies = false;
             OptimizerCache.AnyBossAlive = false;
             OptimizerCache.RefreshHotCullFlags();
         }
@@ -1422,6 +1523,13 @@ namespace UltraOptimizer.Systems
             }
             _otherPlayerAudioAttachAttempted = false;
 
+            if (_bossSkyUpdateHook != null)
+            {
+                try { _bossSkyUpdateHook.Dispose(); } catch { }
+                _bossSkyUpdateHook = null;
+            }
+            _bossSkyUpdateAttachAttempted = false;
+
             OptimizerCache.SuppressOtherPlayerProjFxDepth = 0;
             OptimizerCache.SuppressOtherPlayerAudioDepth = 0;
 
@@ -1448,8 +1556,15 @@ namespace UltraOptimizer.Systems
             _wasBlockingCosmeticFilters = false;
             _wasBlockingWeatherOverlays = false;
             _wasBlockingShakeFilters = false;
+            _wasBlockingBossSkies = false;
             _protectedBossSkies = Array.Empty<CustomSky>();
+            _protectedBossSkyKeys = Array.Empty<string>();
             _bossActiveProtectedSkies = Array.Empty<CustomSky>();
+            _bossActiveProtectedSkyKeys = Array.Empty<string>();
+            AlwaysBossSkyKeySet.Clear();
+            AlwaysBossSkySet.Clear();
+            BossActiveSkyKeySet.Clear();
+            BossActiveSkySet.Clear();
             _activateHooksAttached = false;
             _pendingOneTimeEffectSweep = true;
             _validOverlayKeys = Array.Empty<string>();
@@ -1781,7 +1896,7 @@ namespace UltraOptimizer.Systems
                 (!OptimizerCache.PreserveVanillaVisuals && OptimizerCache.DisableBackgroundDuringBoss && OptimizerCache.AnyBossAlive);
             bool shouldDisableBg = wantDisableBg &&
                 !OptimizerCache.ShouldYieldBackgroundDisable &&
-                !IsProtectedBossSkyActive();
+                (OptimizerCache.EffectiveBossSkyMode == BossSkyDetailMode.Off || !IsProtectedBossSkyActive());
 
             if (shouldDisableBg)
             {
@@ -1906,7 +2021,8 @@ namespace UltraOptimizer.Systems
             bool sweepCosmeticFilters,
             bool sweepWeatherOverlays,
             bool sweepShakeFilters,
-            bool sweepAmbientSkies)
+            bool sweepAmbientSkies,
+            bool sweepBossSkies)
         {
             // When blocked, deactivate any effect already in _activeFilters/_activeOverlays;
             // when re-enabled via config/profile change, deactivate once so Terraria's next biome tick re-adds it cleanly.
@@ -1964,6 +2080,32 @@ namespace UltraOptimizer.Systems
                             SkyManager.Instance.Deactivate("Lantern");
                     }
                     catch { }
+                }
+            }
+
+            if (sweepBossSkies && SkyManager.Instance != null)
+            {
+                for (int i = 0; i < _protectedBossSkies.Length; i++)
+                {
+                    try
+                    {
+                        if (_protectedBossSkies[i].IsActive())
+                            SkyManager.Instance.Deactivate(_protectedBossSkyKeys[i]);
+                    }
+                    catch { }
+                }
+
+                if (OptimizerCache.AnyBossAlive)
+                {
+                    for (int i = 0; i < _bossActiveProtectedSkies.Length; i++)
+                    {
+                        try
+                        {
+                            if (_bossActiveProtectedSkies[i].IsActive())
+                                SkyManager.Instance.Deactivate(_bossActiveProtectedSkyKeys[i]);
+                        }
+                        catch { }
+                    }
                 }
             }
         }

@@ -168,6 +168,7 @@ namespace UltraOptimizer
         public static bool HideBackground = false;
         public static bool HideOtherPlayerProjectiles = false;
         public static int OwnWeaponVisibility = 100;
+        public static int MinionVisibility = 100;
         public static float ActiveOwnWeaponDrawAlpha = 1f;
         public static bool OwnWeaponEntityDrawHooksActive;
         public static bool DisableScreenshake = true;
@@ -176,6 +177,8 @@ namespace UltraOptimizer
 
         // Visuals & Environment
         public static DustLightingMode DustLightingMode = DustLightingMode.Auto;
+        public static LightingUpdateRateMode LightingUpdateRate = LightingUpdateRateMode.Auto;
+        public static GoreDetailMode GoreDetail = GoreDetailMode.Auto;
         public static EnvironmentDetailMode EnvironmentDetail = EnvironmentDetailMode.Auto;
         public static BackgroundParallaxMode BackgroundParallax = BackgroundParallaxMode.Auto;
         public static DebuffFxThrottleMode NpcDebuffEffects = DebuffFxThrottleMode.Auto;
@@ -196,6 +199,7 @@ namespace UltraOptimizer
 
         // Bosses & Advanced
         public static BossRtCadenceMode BossRenderTargetCadence = BossRtCadenceMode.Off;
+        public static BossSkyDetailMode BossSkyMode = BossSkyDetailMode.Full;
         public static LuminanceShaderMode LuminanceShaders = LuminanceShaderMode.Keep;
         public static bool CullOffscreenBossLighting = true;
         public static bool ThrottleBossSoundSpam = true;
@@ -446,6 +450,64 @@ namespace UltraOptimizer
                 return LightingOverrideMode.Unchanged;
             }
         }
+
+        public static LightingUpdateRateMode EffectiveLightingUpdateRate
+        {
+            get
+            {
+                if (LightingUpdateRate != LightingUpdateRateMode.Auto)
+                    return LightingUpdateRate;
+
+                if (PreserveVanillaVisuals || IsCalmFlagshipOrPC)
+                    return LightingUpdateRateMode.Full;
+
+                DeviceProfileMode eff = EffectiveProfile;
+                if (eff == DeviceProfileMode.FlagshipOrPC)
+                    return AdaptiveStressHeavy ? LightingUpdateRateMode.Half : LightingUpdateRateMode.Full;
+
+                if (eff == DeviceProfileMode.MaxFPS || eff == DeviceProfileMode.VanillaBossBoost)
+                    return (AnyBossAlive || AdaptiveStressHeavy || IsWeakCpu) ? LightingUpdateRateMode.Third : LightingUpdateRateMode.Half;
+
+                if (eff == DeviceProfileMode.UltraLow)
+                    return (AnyBossAlive || AdaptiveStressHeavy) ? LightingUpdateRateMode.Third : LightingUpdateRateMode.Half;
+
+                // Mobile: Full when calm on mid/high CPU; Half on weak CPU, bosses, or FPS dips; Third under heavy boss stress
+                if (AnyBossAlive && AdaptiveStressHeavy)
+                    return LightingUpdateRateMode.Third;
+
+                if (IsWeakCpu || AnyBossAlive || AdaptiveStressActive)
+                    return LightingUpdateRateMode.Half;
+
+                return LightingUpdateRateMode.Full;
+            }
+        }
+
+        public static GoreDetailMode EffectiveGoreDetail
+        {
+            get
+            {
+                if (GoreDetail != GoreDetailMode.Auto)
+                    return GoreDetail;
+
+                if (PreserveVanillaVisuals || IsCalmFlagshipOrPC)
+                    return GoreDetailMode.Vanilla;
+
+                DeviceProfileMode eff = EffectiveProfile;
+                if (eff == DeviceProfileMode.MaxFPS || eff == DeviceProfileMode.UltraLow || eff == DeviceProfileMode.VanillaBossBoost)
+                    return (AnyBossAlive || AdaptiveStressHeavy) ? GoreDetailMode.Off : GoreDetailMode.Reduced;
+
+                int tier = EffectiveProfileQualityTier;
+                if (tier >= 3)
+                    return GoreDetailMode.Off;
+                if (tier >= 1 || AnyBossAlive)
+                    return GoreDetailMode.Reduced;
+
+                return GoreDetailMode.Vanilla;
+            }
+        }
+
+        public static BossSkyDetailMode EffectiveBossSkyMode =>
+            PreserveVanillaVisuals ? BossSkyDetailMode.Full : BossSkyMode;
 
         public static bool ShouldApplyFrameSkipAntiSpiral => FrameSkipAntiSpiral;
         public static bool ShouldUseFargoDirectTrails => OptimizeFargoSouls && FargoDirectTrails && IsBossStormRuntimeActive;
@@ -2231,11 +2293,14 @@ namespace UltraOptimizer
             HideBackground = cfg.HideBackground;
             HideOtherPlayerProjectiles = cfg.HideOtherPlayerProjectiles;
             OwnWeaponVisibility = Math.Clamp(cfg.OwnWeaponVisibility, 0, 100);
+            MinionVisibility = Math.Clamp(cfg.MinionVisibility, 0, 100);
             DisableScreenshake = cfg.DisableScreenshake;
             LightingOverride = cfg.LightingOverride;
             LightingBrightness = float.IsFinite(cfg.LightingBrightness) ? Math.Clamp(cfg.LightingBrightness, 1f, 1.06f) : 1f;
 
             DustLightingMode = vis.DustLightingMode;
+            LightingUpdateRate = vis.LightingUpdateRate;
+            GoreDetail = vis.GoreDetail;
             EnvironmentDetail = vis.EnvironmentDetail;
             BackgroundParallax = vis.BackgroundParallax;
             NpcDebuffEffects = vis.NpcDebuffEffects;
@@ -2250,6 +2315,7 @@ namespace UltraOptimizer
             HideCombatText = vis.HideCombatText;
 
             BossRenderTargetCadence = adv.BossRenderTargetCadence;
+            BossSkyMode = adv.BossSkyMode;
             LuminanceShaders = adv.LuminanceShaders;
             CullOffscreenBossLighting = adv.CullOffscreenBossLighting;
             ThrottleBossSoundSpam = adv.ThrottleBossSoundSpam;
@@ -2577,6 +2643,7 @@ namespace UltraOptimizer
             HideBackground = false;
             HideOtherPlayerProjectiles = false;
             OwnWeaponVisibility = 100;
+            MinionVisibility = 100;
             ActiveOwnWeaponDrawAlpha = 1f;
             OwnWeaponEntityDrawHooksActive = false;
             DisableScreenshake = true;
@@ -2584,6 +2651,8 @@ namespace UltraOptimizer
             LightingBrightness = 1f;
 
             DustLightingMode = DustLightingMode.Auto;
+            LightingUpdateRate = LightingUpdateRateMode.Auto;
+            GoreDetail = GoreDetailMode.Auto;
             EnvironmentDetail = EnvironmentDetailMode.Auto;
             BackgroundParallax = BackgroundParallaxMode.Auto;
             NpcDebuffEffects = DebuffFxThrottleMode.Auto;
@@ -2600,6 +2669,7 @@ namespace UltraOptimizer
             HideCombatText = false;
 
             BossRenderTargetCadence = BossRtCadenceMode.Off;
+            BossSkyMode = BossSkyDetailMode.Full;
             LuminanceShaders = LuminanceShaderMode.Keep;
             CullOffscreenBossLighting = true;
             ThrottleBossSoundSpam = true;

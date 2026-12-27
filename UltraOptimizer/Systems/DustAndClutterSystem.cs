@@ -115,6 +115,23 @@ namespace UltraOptimizer.Systems
             }
         }
 
+        private void TryAttachGoreHook()
+        {
+            if (_goreHookAttached || Main.dedServ || OptimizerCache.ShouldYieldMobilePerfGore)
+                return;
+
+            try
+            {
+                On_Gore.NewGore_IEntitySource_Vector2_Vector2_int_float += OnNewGore;
+                _goreHookAttached = true;
+                Mod.Logger.Info($"DustOptimizer: standalone GoreDetail spawn guard active (mode={OptimizerCache.GoreDetail}).");
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"On_Gore.NewGore hook skipped: {ex.Message}");
+            }
+        }
+
         public override void PostSetupContent()
         {
             if (Main.dedServ)
@@ -123,23 +140,16 @@ namespace UltraOptimizer.Systems
             OptimizerCache.DetectLoadedMods();
 
             // Standalone Gore culling & capping (auto-yielded to MobilePerfSuite when OffscreenGoreCulling is active;
-            // 0 hooks on Flagship/PC & Vanilla Backend).
+            // lazy-attaches live if GoreDetail is changed to Reduced/Off without requiring a reload).
             if (OptimizerCache.ShouldYieldMobilePerfGore)
             {
                 OptimizerCache.RecordMobilePerfAbort("GoreSpawnHook");
             }
-            else if (OptimizerCache.IsBossStormProfileEligible)
+            else if (OptimizerCache.IsBossStormProfileEligible ||
+                OptimizerCache.GoreDetail == GoreDetailMode.Reduced ||
+                OptimizerCache.GoreDetail == GoreDetailMode.Off)
             {
-                try
-                {
-                    On_Gore.NewGore_IEntitySource_Vector2_Vector2_int_float += OnNewGore;
-                    _goreHookAttached = true;
-                    Mod.Logger.Info("DustOptimizer: standalone off-screen Gore culling & cap active.");
-                }
-                catch (Exception ex)
-                {
-                    Mod.Logger.Warn($"On_Gore.NewGore hook skipped: {ex.Message}");
-                }
+                TryAttachGoreHook();
             }
 
             if (OptimizerCache.ShouldYieldDustHooks)
@@ -777,25 +787,27 @@ namespace UltraOptimizer.Systems
                     TrimVanillaParticleRenderers();
             }
 
-            // Standalone Gore trimming when MobilePerfSuite is not handling OffscreenGoreCulling
-            if (_goreHookAttached &&
-                !OptimizerCache.ShouldYieldMobilePerfGore &&
-                !OptimizerCache.PreserveVanillaVisuals &&
-                !OptimizerCache.IsCalmFlagshipOrPC &&
-                !OptimizerCache.IsMaximumParticles &&
-                Main.GameUpdateCount % 15 == 6)
+            GoreDetailMode goreMode = OptimizerCache.EffectiveGoreDetail;
+            if (goreMode != GoreDetailMode.Vanilla)
             {
-                TrimActiveGore();
+                if (!_goreHookAttached && !OptimizerCache.ShouldYieldMobilePerfGore)
+                    TryAttachGoreHook();
+
+                // Hook-free TrimActiveGore runs safely even alongside MobilePerfSuite's OffscreenGoreCulling
+                // (MobilePerfSuite only culls off-screen gore; Reduced/Off caps or clears on-screen gore too).
+                uint gorePeriod = goreMode == GoreDetailMode.Off ? 4u : 12u;
+                if (Main.GameUpdateCount % gorePeriod == 6 % gorePeriod)
+                    TrimActiveGore(goreMode);
             }
         }
 
         private static int GetEffectiveGoreCap()
         {
             if (OptimizerCache.EffectiveIsUltraLow || OptimizerCache.EffectiveIsMaxFps)
-                return OptimizerCache.AnyBossAlive ? 16 : 36;
+                return OptimizerCache.AnyBossAlive ? 12 : 24;
             if (OptimizerCache.AdaptiveStressHeavy)
-                return 24;
-            return OptimizerCache.AnyBossAlive ? 36 : 72;
+                return 18;
+            return OptimizerCache.AnyBossAlive ? 28 : 48;
         }
 
         private static int OnNewGore(
@@ -809,34 +821,48 @@ namespace UltraOptimizer.Systems
             if (!Main.dedServ &&
                 !Main.gameMenu &&
                 OptimizerCache.ConfigLoaded &&
-                !OptimizerCache.ShouldYieldMobilePerfGore &&
-                !OptimizerCache.PreserveVanillaVisuals &&
-                !OptimizerCache.IsCalmFlagshipOrPC &&
-                !OptimizerCache.IsMaximumParticles &&
-                OptimizerCache.IsBossStormRuntimeActive)
+                !OptimizerCache.ShouldYieldMobilePerfGore)
             {
-                // Drop off-screen gore immediately (saves Gore.Update & Main.DrawGore loops)
-                if (OptimizerCache.DustMaxX > OptimizerCache.DustMinX &&
-                    (Position.X < OptimizerCache.DustMinX ||
-                     Position.X > OptimizerCache.DustMaxX ||
-                     Position.Y < OptimizerCache.DustMinY ||
-                     Position.Y > OptimizerCache.DustMaxY))
-                {
+                GoreDetailMode goreMode = OptimizerCache.EffectiveGoreDetail;
+                if (goreMode == GoreDetailMode.Off)
                     return Main.maxGore;
+
+                if (goreMode == GoreDetailMode.Reduced)
+                {
+                    // Drop off-screen gore immediately (saves Gore.Update & Main.DrawGore loops)
+                    if (OptimizerCache.DustMaxX > OptimizerCache.DustMinX &&
+                        (Position.X < OptimizerCache.DustMinX ||
+                         Position.X > OptimizerCache.DustMaxX ||
+                         Position.Y < OptimizerCache.DustMinY ||
+                         Position.Y > OptimizerCache.DustMaxY))
+                    {
+                        return Main.maxGore;
+                    }
                 }
             }
 
             return orig(source, Position, Velocity, Type, Scale);
         }
 
-        private static void TrimActiveGore()
+        private static void TrimActiveGore(GoreDetailMode goreMode)
         {
             Gore[] gores = Main.gore;
             if (gores == null)
                 return;
 
-            int cap = GetEffectiveGoreCap();
             int limit = Math.Min(Main.maxGore, gores.Length);
+            if (goreMode == GoreDetailMode.Off)
+            {
+                for (int i = 0; i < limit; i++)
+                {
+                    Gore g = gores[i];
+                    if (g != null && g.active)
+                        g.active = false;
+                }
+                return;
+            }
+
+            int cap = GetEffectiveGoreCap();
             bool hasBounds = OptimizerCache.DustMaxX > OptimizerCache.DustMinX;
             float minX = OptimizerCache.DustMinX;
             float maxX = OptimizerCache.DustMaxX;
@@ -859,7 +885,14 @@ namespace UltraOptimizer.Systems
 
                 active++;
                 if (active > cap)
+                {
                     g.active = false;
+                }
+                else if (g.timeLeft < 180 && g.alpha < 250)
+                {
+                    // Gently speed up fadeout on aging gibs under Reduced mode so combat stays crisp
+                    g.alpha = Math.Min(255, g.alpha + 4);
+                }
             }
         }
 

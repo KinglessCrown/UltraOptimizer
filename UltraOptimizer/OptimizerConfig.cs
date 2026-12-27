@@ -123,6 +123,29 @@ namespace UltraOptimizer
         Every3Frames
     }
 
+    public enum LightingUpdateRateMode
+    {
+        Auto,
+        Full,
+        Half,
+        Third
+    }
+
+    public enum GoreDetailMode
+    {
+        Auto,
+        Vanilla,
+        Reduced,
+        Off
+    }
+
+    public enum BossSkyDetailMode
+    {
+        Full,
+        Reduced,
+        Off
+    }
+
     public enum FrameSkipOverrideMode
     {
         Unchanged,
@@ -181,6 +204,7 @@ namespace UltraOptimizer
                 Visuals.CutCosmeticFiltersAndWeather != OptimizerCache.CutCosmeticFiltersAndWeather ||
                 Visuals.EnvironmentDetail != OptimizerCache.EnvironmentDetail ||
                 Visuals.BackgroundParallax != OptimizerCache.BackgroundParallax ||
+                BossesAndAdvanced.BossSkyMode != OptimizerCache.BossSkyMode ||
                 BossesAndAdvanced.EnableAdaptiveStressMode != OptimizerCache.EnableAdaptiveStressMode ||
                 BossesAndAdvanced.AdaptiveFpsThreshold != OptimizerCache.AdaptiveFpsThreshold ||
                 DisableScreenshake != OptimizerCache.DisableScreenshake ||
@@ -256,6 +280,13 @@ namespace UltraOptimizer
         [SliderColor(120, 225, 255, 255)]
         public int OwnWeaponVisibility { get; set; } = 100;
 
+        [DefaultValue(100)]
+        [Range(0, 100)]
+        [Increment(5)]
+        [Slider]
+        [SliderColor(175, 160, 255, 255)]
+        public int MinionVisibility { get; set; } = 100;
+
         [DefaultValue(false)]
         public bool HideOtherPlayerProjectiles { get; set; } = false;
 
@@ -294,8 +325,14 @@ namespace UltraOptimizer
         [DefaultValue(BackgroundParallaxMode.Auto)]
         public BackgroundParallaxMode BackgroundParallax { get; set; } = BackgroundParallaxMode.Auto;
 
+        [DefaultValue(LightingUpdateRateMode.Auto)]
+        public LightingUpdateRateMode LightingUpdateRate { get; set; } = LightingUpdateRateMode.Auto;
+
         [DefaultValue(DustLightingMode.Auto)]
         public DustLightingMode DustLightingMode { get; set; } = DustLightingMode.Auto;
+
+        [DefaultValue(GoreDetailMode.Auto)]
+        public GoreDetailMode GoreDetail { get; set; } = GoreDetailMode.Auto;
 
         [DefaultValue(DebuffFxThrottleMode.Auto)]
         public DebuffFxThrottleMode NpcDebuffEffects { get; set; } = DebuffFxThrottleMode.Auto;
@@ -335,6 +372,8 @@ namespace UltraOptimizer
         {
             return obj is VisualsAndEnvironmentSettings o &&
                 DustLightingMode == o.DustLightingMode &&
+                LightingUpdateRate == o.LightingUpdateRate &&
+                GoreDetail == o.GoreDetail &&
                 EnvironmentDetail == o.EnvironmentDetail &&
                 BackgroundParallax == o.BackgroundParallax &&
                 NpcDebuffEffects == o.NpcDebuffEffects &&
@@ -353,6 +392,8 @@ namespace UltraOptimizer
         {
             var hc = new HashCode();
             hc.Add(DustLightingMode);
+            hc.Add(LightingUpdateRate);
+            hc.Add(GoreDetail);
             hc.Add(EnvironmentDetail);
             hc.Add(BackgroundParallax);
             hc.Add(NpcDebuffEffects);
@@ -374,6 +415,9 @@ namespace UltraOptimizer
         [Header("$Mods.UltraOptimizer.Configs.Headers.BossOptimizations")]
         [DefaultValue(ProjDensityCapMode.Auto)]
         public ProjDensityCapMode BossProjectileFxCap { get; set; } = ProjDensityCapMode.Auto;
+
+        [DefaultValue(BossSkyDetailMode.Full)]
+        public BossSkyDetailMode BossSkyMode { get; set; } = BossSkyDetailMode.Full;
 
         [DefaultValue(true)]
         public bool FargoDirectTrails { get; set; } = true;
@@ -425,6 +469,7 @@ namespace UltraOptimizer
         {
             return obj is BossesAndAdvancedSettings o &&
                 BossRenderTargetCadence == o.BossRenderTargetCadence &&
+                BossSkyMode == o.BossSkyMode &&
                 LuminanceShaders == o.LuminanceShaders &&
                 CullOffscreenBossLighting == o.CullOffscreenBossLighting &&
                 ThrottleBossSoundSpam == o.ThrottleBossSoundSpam &&
@@ -443,6 +488,7 @@ namespace UltraOptimizer
         {
             var hc = new HashCode();
             hc.Add(BossRenderTargetCadence);
+            hc.Add(BossSkyMode);
             hc.Add(LuminanceShaders);
             hc.Add(CullOffscreenBossLighting);
             hc.Add(ThrottleBossSoundSpam);

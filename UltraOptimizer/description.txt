@@ -1,7 +1,20 @@
-UltraOptimizer v5.0.4.9 - Final Audit Polish, Exact Linear Weapon Fade & Worm PostDraw Skip
+UltraOptimizer v5.0.5.0 - Minion Visibility, Lighting Rate, Gore Detail & Boss Sky Controls
 Client-side FPS, frame-pacing, and boss optimizer for Android, iOS, and PC.
 
 Features:
+- 4 New Live Profile-Connected Configs (v5.0.5.0, Zero Reload):
+  - Minion & Sentry Visibility Slider (0-100%, /uo minionvis): separate linear
+    opacity/hide slider for your own minions, sentries, and summon shots so
+    summoners can fade summons without hiding whips or weapons.
+  - Tile Lighting Update Rate (/uo lightrate: Auto/Full/Half/Third): standalone
+    60Hz/30Hz/20Hz Lighting.LightTiles cadence connected to Profile & CPU tier
+    (auto-yields to MobilePerfSuite).
+  - Gore & Gibs Detail (/uo gore: Auto/Vanilla/Reduced/Off): profile & Adaptive
+    FPS connected gore capping, faster gib fadeout, or full disable (cooperates
+    cleanly with MobilePerfSuite).
+  - Modded Boss Sky Shaders (/uo bosssky: Full/Reduced/Off, default Full):
+    opt-in half-rate SkyManager.Update throttling (zero flicker) or clean
+    deactivation of heavy modded boss CustomSky shaders on low-end GPUs.
 - Final Deep Audit Polish (v5.0.4.9):
   - Fixed OwnWeaponVisibility 1-99% linear opacity (eliminated triple lightColor
     + proj.alpha + EntitySpriteDraw compounding so 50% renders at exact 50%
@@ -91,10 +104,11 @@ Features:
     Gods v1.2.24, Calamity Overhaul, WoTM, VFX+, & InnoVault.
 - tML Pocket Launcher 0.2.1.50+ Zero-Overlap Cooperation & Smooth Low-FPS
   Slowdown (/uo antispiral), 5-Stage Adaptive FPS, & Separate Weapon/Boss FX.
-- Clean Config: 39 settings across 3 sub-pages (4 reload-required).
+- Clean Config: 43 settings across 3 sub-pages (4 reload-required).
 
 Quick Commands:
   /uo help  |  /uo status  |  /uo profile <mode>  |  /uo ownvis <0-100>
+  /uo minionvis <0-100>  |  /uo lightrate  |  /uo gore  |  /uo bosssky
   /uo otherproj  |  /uo antispiral  |  /uo fargo  |  /uo swingfx  |  /uo bosscap
 
 Safe Companions:

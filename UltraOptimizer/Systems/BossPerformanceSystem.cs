@@ -188,27 +188,17 @@ namespace UltraOptimizer.Systems
                 }
             }
 
-            // Standalone tile lighting half-rate cadence for PC / non-MobilePerfSuite Android
-            // (auto-yielded when MobilePerfSuite's MobilePerfLighting is active; 0 hooks on Flagship/PC & Vanilla Backend).
-            if (OptimizerCache.IsBossStormProfileEligible)
+            // Standalone tile lighting update-rate cadence for PC / non-MobilePerfSuite Android
+            // (auto-yielded when MobilePerfSuite's MobilePerfLighting is active; lazy-attaches live if switched on later).
+            if (OptimizerCache.ShouldYieldMobilePerfLightingCadence)
             {
-                if (OptimizerCache.ShouldYieldMobilePerfLightingCadence)
-                {
-                    OptimizerCache.RecordMobilePerfAbort("LightingCadenceHook");
-                }
-                else
-                {
-                    try
-                    {
-                        On_Lighting.LightTiles += OnLightTiles;
-                        _lightTilesHookAttached = true;
-                        Mod.Logger.Info("BossPerf: standalone Lighting.LightTiles half-rate cadence active on heavy tiers.");
-                    }
-                    catch (Exception ex)
-                    {
-                        Mod.Logger.Warn($"BossPerf Lighting.LightTiles cadence hook skipped: {ex.Message}");
-                    }
-                }
+                OptimizerCache.RecordMobilePerfAbort("LightingCadenceHook");
+            }
+            else if (OptimizerCache.IsBossStormProfileEligible ||
+                OptimizerCache.LightingUpdateRate == LightingUpdateRateMode.Half ||
+                OptimizerCache.LightingUpdateRate == LightingUpdateRateMode.Third)
+            {
+                TryAttachLightTilesHook();
             }
 
             if (OptimizerCache.ThrottleBossSoundSpam && OptimizerCache.IsBossStormProfileEligible)
@@ -332,6 +322,13 @@ namespace UltraOptimizer.Systems
             if (Main.dedServ || !OptimizerCache.ConfigLoaded)
                 return;
 
+            if (!_lightTilesHookAttached &&
+                !OptimizerCache.ShouldYieldMobilePerfLightingCadence &&
+                OptimizerCache.EffectiveLightingUpdateRate != LightingUpdateRateMode.Full)
+            {
+                TryAttachLightTilesHook();
+            }
+
             bool bossChanged = _lastBossState != OptimizerCache.AnyBossAlive;
             _lastBossState = OptimizerCache.AnyBossAlive;
 
@@ -420,8 +417,25 @@ namespace UltraOptimizer.Systems
             _dogShouldDrawFg = null;
         }
 
+        private void TryAttachLightTilesHook()
+        {
+            if (_lightTilesHookAttached || Main.dedServ || OptimizerCache.ShouldYieldMobilePerfLightingCadence)
+                return;
+
+            try
+            {
+                On_Lighting.LightTiles += OnLightTiles;
+                _lightTilesHookAttached = true;
+                Mod.Logger.Info("BossPerf: standalone Lighting.LightTiles cadence active (Full/Half/Third).");
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"BossPerf Lighting.LightTiles cadence hook skipped: {ex.Message}");
+            }
+        }
+
         // =====================================================================
-        // Standalone Lighting.LightTiles Half-Rate Cadence (Non-MobilePerfSuite)
+        // Standalone Lighting.LightTiles Cadence (Non-MobilePerfSuite)
         // =====================================================================
         private static void OnLightTiles(On_Lighting.orig_LightTiles orig, int firstX, int lastX, int firstY, int lastY)
         {
@@ -429,23 +443,33 @@ namespace UltraOptimizer.Systems
             int spanY = lastY - firstY;
             LightMode mode = Lighting.Mode;
 
+            int maxSkip = 0;
             if (!Main.gameMenu &&
                 OptimizerCache.ConfigLoaded &&
-                !OptimizerCache.ShouldYieldMobilePerfLightingCadence &&
-                !OptimizerCache.PreserveVanillaVisuals &&
-                OptimizerCache.IsBossStormRuntimeActive &&
-                OptimizerCache.EffectiveProfileQualityTier >= 2 &&
+                !OptimizerCache.ShouldYieldMobilePerfLightingCadence)
+            {
+                LightingUpdateRateMode rate = OptimizerCache.EffectiveLightingUpdateRate;
+                maxSkip = rate switch
+                {
+                    LightingUpdateRateMode.Third => 2,
+                    LightingUpdateRateMode.Half => 1,
+                    _ => 0
+                };
+            }
+
+            int maxTileShift = maxSkip >= 2 ? 4 : 6;
+            if (maxSkip > 0 &&
                 _resizeGraceFrames <= 0 &&
                 _lightTilesHasPrev &&
-                _lightTilesSkippedConsecutive < 1 &&
+                _lightTilesSkippedConsecutive < maxSkip &&
                 mode == _lastLightCadenceMode &&
                 spanX == _lastLightSpanX &&
                 spanY == _lastLightSpanY &&
-                Math.Abs(firstX - _lastLightFirstX) <= 6 &&
-                Math.Abs(firstY - _lastLightFirstY) <= 6)
+                Math.Abs(firstX - _lastLightFirstX) <= maxTileShift &&
+                Math.Abs(firstY - _lastLightFirstY) <= maxTileShift)
             {
-                // Terraria pads LightTiles by ~45 OffScreenTiles on all sides, so skipping 1 frame
-                // while camera shift <= 6 tiles reuses the pre-lit LightMap with zero dark screen edges.
+                // Terraria pads LightTiles by ~45 OffScreenTiles on all sides, so skipping 1-2 frames
+                // while camera shift stays within safe bounds reuses the pre-lit LightMap with zero dark edges.
                 _lightTilesSkippedConsecutive++;
                 return;
             }
