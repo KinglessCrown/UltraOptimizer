@@ -13,6 +13,13 @@ using Terraria.ModLoader.Config;
 
 namespace UltraOptimizer
 {
+    internal enum OverhaulSwordFxMode
+    {
+        Vanilla,
+        Reduced,
+        Minimal
+    }
+
     public enum GpuFamilyKind
     {
         Unknown,
@@ -159,8 +166,6 @@ namespace UltraOptimizer
         public static ParticleProfileMode ParticleProfile = ParticleProfileMode.Auto;
         public static HideDustMode HideDust = HideDustMode.Off;
         public static bool HideBackground = false;
-        public static ProjectileVisibilityMode ProjectileVisibility = ProjectileVisibilityMode.All;
-        public static bool ProjectileFilterBossOnly = true;
         public static bool HideOtherPlayerProjectiles = false;
         public static int OwnWeaponVisibility = 100;
         public static float ActiveOwnWeaponDrawAlpha = 1f;
@@ -178,8 +183,7 @@ namespace UltraOptimizer
         public static bool DisableBackgroundDuringBoss = false;
         public static bool OffscreenEntityCulling = true;
         public static bool ModBossVisualReduction = true;
-        public static OverhaulSwordFxMode OverhaulSwordFx = OverhaulSwordFxMode.Auto;
-        public static OverhaulSwordFxMode ActiveOverhaulSwordFx = OverhaulSwordFxMode.Vanilla;
+        internal static OverhaulSwordFxMode ActiveOverhaulSwordFx = OverhaulSwordFxMode.Vanilla;
         public static ProjDensityCapMode WeaponProjectileFxCap = ProjDensityCapMode.Auto;
         public static UniversalWeaponFxMode UniversalWeaponFx = UniversalWeaponFxMode.Auto;
         public static UniversalWeaponFxMode ActiveUniversalWeaponFx = UniversalWeaponFxMode.Off;
@@ -220,7 +224,6 @@ namespace UltraOptimizer
         public static bool CullFarOffscreenHostileProjectiles => OffscreenEntityCulling;
         public static bool OptimizeWotgAndWotmDistortion => ModBossVisualReduction;
         public static bool DisableCalamityExtraVisuals => ModBossVisualReduction;
-        public static bool DisableCalamityAfterimages => ModBossVisualReduction;
         public static bool OptimizeInfernumVisuals => ModBossVisualReduction;
         public static bool DisableInfernumBlurAndFlash => ModBossVisualReduction;
         public static bool DisableCalamityScreenshake => DisableScreenshake;
@@ -577,12 +580,19 @@ namespace UltraOptimizer
             }
         }
 
-        public static OverhaulSwordFxMode EffectiveOverhaulSwordFx
+        internal static OverhaulSwordFxMode EffectiveOverhaulSwordFx
         {
             get
             {
-                if (OverhaulSwordFx != OverhaulSwordFxMode.Auto)
-                    return OverhaulSwordFx;
+                if (UniversalWeaponFx != UniversalWeaponFxMode.Auto)
+                {
+                    return UniversalWeaponFx switch
+                    {
+                        UniversalWeaponFxMode.Off => OverhaulSwordFxMode.Vanilla,
+                        UniversalWeaponFxMode.Light or UniversalWeaponFxMode.Balanced => OverhaulSwordFxMode.Reduced,
+                        _ => OverhaulSwordFxMode.Minimal
+                    };
+                }
 
                 DeviceProfileMode eff = EffectiveProfile;
                 if (eff == DeviceProfileMode.VanillaBackend)
@@ -2220,8 +2230,6 @@ namespace UltraOptimizer
             ParticleProfile = cfg.ParticleProfile;
             HideDust = cfg.HideDust;
             HideBackground = cfg.HideBackground;
-            ProjectileVisibility = cfg.ProjectileVisibility;
-            ProjectileFilterBossOnly = cfg.ProjectileFilterBossOnly;
             HideOtherPlayerProjectiles = cfg.HideOtherPlayerProjectiles;
             OwnWeaponVisibility = Math.Clamp(cfg.OwnWeaponVisibility, 0, 100);
             DisableScreenshake = cfg.DisableScreenshake;
@@ -2237,7 +2245,6 @@ namespace UltraOptimizer
             DisableBackgroundDuringBoss = vis.DisableBackgroundDuringBoss;
             OffscreenEntityCulling = vis.OffscreenEntityCulling;
             ModBossVisualReduction = vis.ModBossVisualReduction;
-            OverhaulSwordFx = vis.OverhaulSwordFx;
             WeaponProjectileFxCap = vis.WeaponProjectileFxCap;
             UniversalWeaponFx = vis.UniversalWeaponFx;
             OptimizeFargoSouls = vis.OptimizeFargoSouls;
@@ -2291,6 +2298,7 @@ namespace UltraOptimizer
         private static bool _lastHotCullBoss;
         private static int _lastHotCullStress;
         private static bool _lastHotCullHostileReady;
+        private static bool _lastHotCullNpcReady;
         private static bool _lastHotCullLoaded;
 
         public static void RefreshHotCullFlags()
@@ -2302,7 +2310,8 @@ namespace UltraOptimizer
                 _lastHotCullRev == ConfigRevision &&
                 _lastHotCullBoss == AnyBossAlive &&
                 _lastHotCullStress == AdaptiveStressLevel &&
-                _lastHotCullHostileReady == hostileReady)
+                _lastHotCullHostileReady == hostileReady &&
+                _lastHotCullNpcReady == npcReady)
             {
                 return;
             }
@@ -2313,6 +2322,7 @@ namespace UltraOptimizer
             _lastHotCullBoss = AnyBossAlive;
             _lastHotCullStress = AdaptiveStressLevel;
             _lastHotCullHostileReady = hostileReady;
+            _lastHotCullNpcReady = npcReady;
 
             bool allowCull = ConfigLoaded && !IsCalmFlagshipOrPC && !ShouldYieldMobilePerfVisuals;
             ActiveNpcCull = allowCull && CullOffscreenNPCs;
@@ -2566,8 +2576,6 @@ namespace UltraOptimizer
             ParticleProfile = ParticleProfileMode.Auto;
             HideDust = HideDustMode.Off;
             HideBackground = false;
-            ProjectileVisibility = ProjectileVisibilityMode.All;
-            ProjectileFilterBossOnly = true;
             HideOtherPlayerProjectiles = false;
             OwnWeaponVisibility = 100;
             ActiveOwnWeaponDrawAlpha = 1f;
@@ -2584,7 +2592,6 @@ namespace UltraOptimizer
             DisableBackgroundDuringBoss = false;
             OffscreenEntityCulling = true;
             ModBossVisualReduction = true;
-            OverhaulSwordFx = OverhaulSwordFxMode.Auto;
             ActiveOverhaulSwordFx = OverhaulSwordFxMode.Vanilla;
             WeaponProjectileFxCap = ProjDensityCapMode.Auto;
             UniversalWeaponFx = UniversalWeaponFxMode.Auto;
@@ -2619,6 +2626,8 @@ namespace UltraOptimizer
             _lastProbeUiOpen = false;
             _boundsValid = false;
             _hotCullValid = false;
+            _lastHotCullHostileReady = false;
+            _lastHotCullNpcReady = false;
             ActiveNpcCull = false;
             ActiveWormSegmentCull = false;
             ActiveItemCull = false;

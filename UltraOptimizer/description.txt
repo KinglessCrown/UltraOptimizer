@@ -1,7 +1,18 @@
-UltraOptimizer v5.0.4.7 - Weapon Visibility, Multiplayer Fix & Off-Screen Boss Update
+UltraOptimizer v5.0.4.8 - Clean Configs, Wiring Audit & Combat Clarity Update
 Client-side FPS, frame-pacing, and boss optimizer for Android, iOS, and PC.
 
 Features:
+- Streamlined Configs & Full Wiring Audit (v5.0.4.8):
+  - Removed duplicate ProjectileVisibility / ProjectileFilterBossOnly configs
+    (replaced cleanly by OwnWeaponVisibility 0-100% + HideOtherPlayerProjectiles
+    so boss projectiles can never be accidentally hidden).
+  - Removed standalone OverhaulSwordFx config so Calamity Overhaul sword FX
+    activates automatically from DeviceProfile / Adaptive FPS (and respects
+    manual UniversalWeaponFx) just like every other mod optimizer.
+  - Fixed CalamityClientConfig.Afterimages wiring so ProjectileAfterimages
+    Vanilla/Half/Minimal modes are respected instead of forced off, fixed
+    _lastHotCullNpcReady caching for off-screen worm segment culling, and wired
+    Adaptive FPS changes to refresh live lighting sync immediately.
 - Own Weapon Visibility, Complete MP Weapon Blocking & Off-Screen Boss Culling (v5.0.4.7):
   - Own Weapon Visibility Slider (0-100%, live, /uo ownvis): smoothly fades or
     hides your own vanilla & modded weapon projectiles and held weapons (0%
@@ -72,7 +83,7 @@ Features:
     Gods v1.2.24, Calamity Overhaul, WoTM, VFX+, & InnoVault.
 - tML Pocket Launcher 0.2.1.50+ Zero-Overlap Cooperation & Smooth Low-FPS
   Slowdown (/uo antispiral), 5-Stage Adaptive FPS, & Separate Weapon/Boss FX.
-- Clean Config: 42 settings across 3 sub-pages (4 reload-required).
+- Clean Config: 39 settings across 3 sub-pages (4 reload-required).
 
 Quick Commands:
   /uo help  |  /uo status  |  /uo profile <mode>  |  /uo ownvis <0-100>

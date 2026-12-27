@@ -444,8 +444,7 @@ namespace UltraOptimizer.Systems
                  OptimizerCache.ActiveFriendlyProjCull ||
                  OptimizerCache.ActiveHostileProjCull ||
                  OptimizerCache.HideOtherPlayerProjectiles ||
-                 OptimizerCache.OwnWeaponVisibility == 0 ||
-                 OptimizerCache.ProjectileVisibility != ProjectileVisibilityMode.All) &&
+                 OptimizerCache.OwnWeaponVisibility == 0) &&
                 global::UltraOptimizer.Globals.OptimizerGlobalProjectile.WasDrawSkippedThisFrame(projectile.whoAmI))
             {
                 return;

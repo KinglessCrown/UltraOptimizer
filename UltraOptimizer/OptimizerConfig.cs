@@ -41,14 +41,6 @@ namespace UltraOptimizer
         Auto
     }
 
-    public enum OverhaulSwordFxMode
-    {
-        Auto,
-        Vanilla,
-        Reduced,
-        Minimal
-    }
-
     public enum ProjDensityCapMode
     {
         Auto,
@@ -131,14 +123,6 @@ namespace UltraOptimizer
         Every3Frames
     }
 
-    public enum ProjectileVisibilityMode
-    {
-        All,
-        HostileAndOwn,
-        HostileOnly,
-        None
-    }
-
     public enum FrameSkipOverrideMode
     {
         Unchanged,
@@ -188,7 +172,9 @@ namespace UltraOptimizer
                 BossesAndAdvanced.AutoFixHighFpsMobileTileGlitches != OptimizerCache.AutoFixHighFpsMobileTileGlitches;
             bool lightingChanged = !OptimizerCache.ConfigLoaded ||
                 LightingOverride != OptimizerCache.LightingOverride ||
-                DeviceProfile != OptimizerCache.DeviceProfile;
+                DeviceProfile != OptimizerCache.DeviceProfile ||
+                BossesAndAdvanced.EnableAdaptiveStressMode != OptimizerCache.EnableAdaptiveStressMode ||
+                BossesAndAdvanced.AdaptiveFpsThreshold != OptimizerCache.AdaptiveFpsThreshold;
             bool graphicsChanged = !OptimizerCache.ConfigLoaded ||
                 HideBackground != OptimizerCache.HideBackground ||
                 Visuals.DisableBackgroundDuringBoss != OptimizerCache.DisableBackgroundDuringBoss ||
@@ -196,6 +182,7 @@ namespace UltraOptimizer
                 Visuals.EnvironmentDetail != OptimizerCache.EnvironmentDetail ||
                 Visuals.BackgroundParallax != OptimizerCache.BackgroundParallax ||
                 BossesAndAdvanced.EnableAdaptiveStressMode != OptimizerCache.EnableAdaptiveStressMode ||
+                BossesAndAdvanced.AdaptiveFpsThreshold != OptimizerCache.AdaptiveFpsThreshold ||
                 DisableScreenshake != OptimizerCache.DisableScreenshake ||
                 DeviceProfile != OptimizerCache.DeviceProfile;
 
@@ -262,21 +249,15 @@ namespace UltraOptimizer
         public bool HideBackground { get; set; } = false;
 
         [Header("ClarityAndLighting")]
-        [DefaultValue(ProjectileVisibilityMode.All)]
-        public ProjectileVisibilityMode ProjectileVisibility { get; set; } = ProjectileVisibilityMode.All;
-
-        [DefaultValue(true)]
-        public bool ProjectileFilterBossOnly { get; set; } = true;
-
-        [DefaultValue(false)]
-        public bool HideOtherPlayerProjectiles { get; set; } = false;
-
         [DefaultValue(100)]
         [Range(0, 100)]
         [Increment(5)]
         [Slider]
         [SliderColor(120, 225, 255, 255)]
         public int OwnWeaponVisibility { get; set; } = 100;
+
+        [DefaultValue(false)]
+        public bool HideOtherPlayerProjectiles { get; set; } = false;
 
         [DefaultValue(true)]
         public bool DisableScreenshake { get; set; } = true;
@@ -341,9 +322,6 @@ namespace UltraOptimizer
         [DefaultValue(TrailAfterimageMode.Auto)]
         public TrailAfterimageMode ProjectileAfterimages { get; set; } = TrailAfterimageMode.Auto;
 
-        [DefaultValue(OverhaulSwordFxMode.Auto)]
-        public OverhaulSwordFxMode OverhaulSwordFx { get; set; } = OverhaulSwordFxMode.Auto;
-
         [Header("$Mods.UltraOptimizer.Configs.Headers.ModVisualIntegrations")]
         [DefaultValue(true)]
         public bool ModBossVisualReduction { get; set; } = true;
@@ -364,7 +342,6 @@ namespace UltraOptimizer
                 DisableBackgroundDuringBoss == o.DisableBackgroundDuringBoss &&
                 OffscreenEntityCulling == o.OffscreenEntityCulling &&
                 ModBossVisualReduction == o.ModBossVisualReduction &&
-                OverhaulSwordFx == o.OverhaulSwordFx &&
                 WeaponProjectileFxCap == o.WeaponProjectileFxCap &&
                 ProjectileAfterimages == o.ProjectileAfterimages &&
                 UniversalWeaponFx == o.UniversalWeaponFx &&
@@ -383,7 +360,6 @@ namespace UltraOptimizer
             hc.Add(DisableBackgroundDuringBoss);
             hc.Add(OffscreenEntityCulling);
             hc.Add(ModBossVisualReduction);
-            hc.Add(OverhaulSwordFx);
             hc.Add(WeaponProjectileFxCap);
             hc.Add(ProjectileAfterimages);
             hc.Add(UniversalWeaponFx);

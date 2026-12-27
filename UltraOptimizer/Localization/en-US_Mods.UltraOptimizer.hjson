@@ -36,14 +36,6 @@ Configs: {
 		Auto.Label: Auto (Follow Profile)
 	}
 
-	OverhaulSwordFxMode: {
-		Tooltip: ""
-		Auto.Label: Auto (Follow Profile)
-		Vanilla.Label: Vanilla (Full)
-		Reduced.Label: Reduced (-50% Sword FX)
-		Minimal.Label: Minimal (-80% FX, No Ghosts)
-	}
-
 	ProjDensityCapMode: {
 		Tooltip: ""
 		Auto.Label: Auto (Profile + Adaptive)
@@ -126,14 +118,6 @@ Configs: {
 		Every3Frames.Label: Every 3 Frames (Third Rate)
 	}
 
-	ProjectileVisibilityMode: {
-		Tooltip: ""
-		All.Label: Show All
-		HostileAndOwn.Label: Hostile & Own Only
-		HostileOnly.Label: Hostile Only
-		None.Label: Hide All
-	}
-
 	FrameSkipOverrideMode: {
 		Tooltip: ""
 		Unchanged.Label: Unchanged (Game Setting)
@@ -180,16 +164,6 @@ Configs: {
 		HideBackground: {
 			Label: Hide Parallax Background
 			Tooltip: Off by default. Hides parallax backgrounds at all times for extra GPU FPS. For boss-only hiding, see Hide Background in Bosses under Visuals, Weapons & Mod FX. Auto-yields to High FPS Support and Wrath of the Gods skies. (/uo bg)
-		}
-
-		ProjectileVisibility: {
-			Label: Projectile Visibility
-			Tooltip: Draw-only projectile filter for combat clarity and FPS (never deletes projectiles or hitboxes). (/uo proj 0-3)
-		}
-
-		ProjectileFilterBossOnly: {
-			Label: Apply Visibility Only in Bosses
-			Tooltip: Only applies Projectile Visibility while a boss is alive. (/uo projboss)
 		}
 
 		OwnWeaponVisibility: {
@@ -289,11 +263,6 @@ Configs: {
 		ProjectileAfterimages: {
 			Label: Projectile Afterimages
 			Tooltip: Reduces redundant projectile ghost/afterimage copies across Calamity projectiles while always drawing the main projectile sprite at full visibility. Auto follows your Profile, GPU family, and renderer backend.
-		}
-
-		OverhaulSwordFx: {
-			Label: Calamity Overhaul Sword FX
-			Tooltip: Controls Calamity Overhaul melee sword-swing particles and ghosts without touching boss, magic, or world particles. Auto follows your Performance Profile. (/uo swordfx)
 		}
 
 		ModBossVisualReduction: {

@@ -285,10 +285,7 @@ namespace UltraOptimizer.Globals
             bool cullFriendly = OptimizerCache.ActiveFriendlyProjCull;
             bool cullHostile = OptimizerCache.ActiveHostileProjCull;
             bool hideOther = OptimizerCache.HideOtherPlayerProjectiles;
-            int visMode = (OptimizerCache.ProjectileFilterBossOnly && !OptimizerCache.AnyBossAlive)
-                ? 0
-                : (int)OptimizerCache.ProjectileVisibility;
-            int scanMask = (needFriendly ? 1 : 0) | (needHostile ? 2 : 0) | (cullFriendly ? 4 : 0) | (cullHostile ? 8 : 0) | (hideOther ? 16 : 0) | (visMode << 5);
+            int scanMask = (needFriendly ? 1 : 0) | (needHostile ? 2 : 0) | (cullFriendly ? 4 : 0) | (cullHostile ? 8 : 0) | (hideOther ? 16 : 0);
             uint curTick = Main.GameUpdateCount;
             if (curTick == _lastCountScanTick && scanMask == _lastCountScanMask)
                 return;
@@ -336,8 +333,6 @@ namespace UltraOptimizer.Globals
                     if (!needFriendly || IsFriendlyDensityCapExempt(p))
                         continue;
                     if (hideOther && IsHiddenOtherPlayerProjectile(p))
-                        continue;
-                    if (visMode != 0 && IsVisibilityFilterSkipped(p))
                         continue;
                     if (cullFriendly && IsFriendlyOffscreenCulled(p))
                         continue;
@@ -536,36 +531,6 @@ namespace UltraOptimizer.Globals
             return _reviveAuraType == -1 || projectile.type != _reviveAuraType;
         }
 
-        private static bool IsVisibilityFilterSkipped(Projectile projectile)
-        {
-            ProjectileVisibilityMode mode = OptimizerCache.ProjectileVisibility;
-            if (mode == ProjectileVisibilityMode.All ||
-                (OptimizerCache.ProjectileFilterBossOnly && !OptimizerCache.AnyBossAlive) ||
-                (_reviveAuraType != -1 && projectile.type == _reviveAuraType))
-            {
-                return false;
-            }
-
-            if (mode == ProjectileVisibilityMode.None)
-                return true;
-
-            if (projectile.bobber)
-                return false;
-
-            if (mode == ProjectileVisibilityMode.HostileOnly && !projectile.hostile)
-                return true;
-
-            if (mode == ProjectileVisibilityMode.HostileAndOwn &&
-                !projectile.hostile &&
-                (uint)projectile.owner < (uint)Main.maxPlayers &&
-                projectile.owner != Main.myPlayer)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
         public override bool PreDrawExtras(Projectile projectile)
         {
             int friendlyCap = OptimizerCache.ActiveFriendlyProjDensityCap;
@@ -577,8 +542,7 @@ namespace UltraOptimizer.Globals
                 !hideOtherVis &&
                 ownVis >= 100 &&
                 friendlyCap == 0 &&
-                hostileCap == 0 &&
-                OptimizerCache.ProjectileVisibility == ProjectileVisibilityMode.All)
+                hostileCap == 0)
             {
                 return true;
             }
@@ -586,7 +550,7 @@ namespace UltraOptimizer.Globals
             if (ownVis == 0 && IsOwnWeaponProjectile(projectile))
                 return MarkDrawSkipped(projectile);
 
-            if ((hideOtherVis && IsHiddenOtherPlayerProjectile(projectile)) || IsVisibilityFilterSkipped(projectile))
+            if (hideOtherVis && IsHiddenOtherPlayerProjectile(projectile))
                 return MarkDrawSkipped(projectile);
 
             if (!projectile.hostile)
@@ -642,7 +606,7 @@ namespace UltraOptimizer.Globals
 
         public override bool PreDraw(Projectile projectile, ref Color lightColor)
         {
-            // Zero-work fast exit when culling, density cap, trail trim, own visibility, and filters are all inactive
+            // Zero-work fast exit when culling, density cap, trail trim, own visibility, and MP hide are all inactive
             int friendlyCap = OptimizerCache.ActiveFriendlyProjDensityCap;
             int hostileCap = OptimizerCache.ActiveHostileProjDensityCap;
             int trailKeepLen = OptimizerCache.ActiveWeaponTrailKeepLen;
@@ -654,8 +618,7 @@ namespace UltraOptimizer.Globals
                 ownVis >= 100 &&
                 friendlyCap == 0 &&
                 hostileCap == 0 &&
-                trailKeepLen == 0 &&
-                OptimizerCache.ProjectileVisibility == ProjectileVisibilityMode.All)
+                trailKeepLen == 0)
             {
                 return true;
             }
@@ -684,10 +647,6 @@ namespace UltraOptimizer.Globals
             {
                 return MarkDrawSkipped(projectile);
             }
-
-            // 2. User-configured Projectile Visibility Filter
-            if (IsVisibilityFilterSkipped(projectile))
-                return MarkDrawSkipped(projectile);
 
             // 3. Separate flicker-free Weapon & Boss per-type density caps + total friendly budget.
             if (!Main.gameMenu && (_reviveAuraType == -1 || projectile.type != _reviveAuraType))

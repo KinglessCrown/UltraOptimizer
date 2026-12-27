@@ -15,7 +15,7 @@ namespace UltraOptimizer.Commands
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "uo";
-        public override string Usage => "/uo <help | profile | particles | swordfx | swingfx | weaponcap | bosscap | fargo | fargotrails | dust | bossdust | bg | shake | combattext | light | bright | bosslight | bosssound | antispiral | proj <0-3> | projboss | ownvis <0-100> | otherproj | status>";
+        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | fargo | fargotrails | dust | bossdust | bg | shake | combattext | light | bright | bosslight | bosssound | antispiral | ownvis <0-100> | otherproj | status>";
         public override string Description => $"Quick runtime toggles and help for UltraOptimizer {GetVersionTag()}.";
 
         internal static string GetVersionTag()
@@ -23,7 +23,7 @@ namespace UltraOptimizer.Commands
             Mod mod = ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>();
             Version v = mod?.Version;
             if (v == null)
-                return "v5.0.4.7";
+                return "v5.0.4.8";
             bool isBeta = mod.DisplayName != null && mod.DisplayName.Contains("Beta", StringComparison.OrdinalIgnoreCase);
             return isBeta ? $"v{v} Beta" : $"v{v}";
         }
@@ -75,6 +75,7 @@ namespace UltraOptimizer.Commands
                     }
 
                     OptimizerCache.LightingOverride = next;
+                    OptimizerCache.BumpConfigRevision();
                     OptimizerCache.PendingLightingSync = true;
 
                     caller.Reply(
@@ -262,31 +263,36 @@ namespace UltraOptimizer.Commands
                 {
                     if (args.Length < 2)
                     {
-                        caller.Reply($"[UltraOptimizer] Modes: /{prefix} proj <0|1|2|3> (0=All, 1=Hostile & Own, 2=Hostile Only, 3=None)", AccentColor);
+                        caller.Reply($"[UltraOptimizer] Use /{prefix} ownvis <0-100> for your own weapons and /{prefix} otherproj [on|off] for other players' weapons (or /{prefix} proj <0|1|2>).", AccentColor);
                         return;
                     }
 
-                    if (!TryParseProjMode(args[1], out ProjectileVisibilityMode mode))
+                    string pArg = args[1].Trim().ToLowerInvariant();
+                    if (pArg is "0" or "all")
                     {
-                        caller.Reply("[UltraOptimizer] Invalid mode. Use 0 (All), 1 (Hostile & Own), 2 (Hostile Only), or 3 (None).", Color.OrangeRed);
-                        return;
+                        OptimizerCache.OwnWeaponVisibility = 100;
+                        OptimizerCache.HideOtherPlayerProjectiles = false;
+                        OptimizerCache.BumpConfigRevision();
+                        caller.Reply("[UltraOptimizer] All player weapons visible (OwnVis=100%, HideOtherProj=OFF).", AccentColor);
                     }
-
-                    OptimizerCache.ProjectileVisibility = mode;
-                    caller.Reply($"[UltraOptimizer] Projectile visibility set to {mode} (Boss-Only: {(OptimizerCache.ProjectileFilterBossOnly ? "ON" : "OFF")}).", AccentColor);
-                    break;
-                }
-
-                case "projboss":
-                case "boss":
-                {
-                    bool next = !OptimizerCache.ProjectileFilterBossOnly;
-                    OptimizerCache.ProjectileFilterBossOnly = next;
-                    caller.Reply(
-                        next
-                            ? "[UltraOptimizer] Projectile filter now applies during boss fights only."
-                            : "[UltraOptimizer] Projectile filter now applies at all times.",
-                        AccentColor);
+                    else if (pArg is "1" or "own" or "hostileandown")
+                    {
+                        OptimizerCache.OwnWeaponVisibility = 100;
+                        OptimizerCache.HideOtherPlayerProjectiles = true;
+                        OptimizerCache.BumpConfigRevision();
+                        caller.Reply("[UltraOptimizer] Hiding other players' weapons/FX/audio (OwnVis=100%, HideOtherProj=ON).", AccentColor);
+                    }
+                    else if (pArg is "2" or "hostile" or "hostileonly")
+                    {
+                        OptimizerCache.OwnWeaponVisibility = 0;
+                        OptimizerCache.HideOtherPlayerProjectiles = true;
+                        OptimizerCache.BumpConfigRevision();
+                        caller.Reply("[UltraOptimizer] Hiding all player weapons while keeping boss attacks visible (OwnVis=0%, HideOtherProj=ON).", AccentColor);
+                    }
+                    else
+                    {
+                        caller.Reply($"[UltraOptimizer] Use /{prefix} ownvis <0-100> or /{prefix} otherproj [on|off] (or /{prefix} proj 0|1|2).", Color.OrangeRed);
+                    }
                     break;
                 }
 
@@ -349,8 +355,8 @@ namespace UltraOptimizer.Commands
                     OptimizerCache.BumpConfigRevision();
                     caller.Reply(
                         next
-                            ? "[UltraOptimizer] Hide Other Players' Projectiles & Attack Audio: ON (your own, hostile, world projectiles, bobbers & revive auras stay untouched)."
-                            : "[UltraOptimizer] Hide Other Players' Projectiles & Attack Audio: OFF.",
+                            ? "[UltraOptimizer] Hide Other Players' Weapons, Particles & Audio: ON (your own, hostile, world projectiles, bobbers & revive auras stay untouched)."
+                            : "[UltraOptimizer] Hide Other Players' Weapons, Particles & Audio: OFF.",
                         next ? Color.LightGreen : Color.Yellow);
                     break;
                 }
@@ -359,29 +365,9 @@ namespace UltraOptimizer.Commands
                 case "sword":
                 case "swords":
                 {
-                    OverhaulSwordFxMode next;
-                    if (args.Length < 2)
-                    {
-                        next = OptimizerCache.OverhaulSwordFx switch
-                        {
-                            OverhaulSwordFxMode.Auto => OverhaulSwordFxMode.Reduced,
-                            OverhaulSwordFxMode.Reduced => OverhaulSwordFxMode.Minimal,
-                            OverhaulSwordFxMode.Minimal => OverhaulSwordFxMode.Vanilla,
-                            _ => OverhaulSwordFxMode.Auto
-                        };
-                    }
-                    else if (!TryParseOverhaulSwordFx(args[1], out next))
-                    {
-                        caller.Reply("[UltraOptimizer] Invalid sword FX mode. Use auto, vanilla, reduced, or minimal.", Color.OrangeRed);
-                        return;
-                    }
-
-                    OptimizerCache.OverhaulSwordFx = next;
-                    OptimizerCache.BumpConfigRevision();
-                    OptimizerCache.RefreshHotCullFlags();
                     caller.Reply(
-                        $"[UltraOptimizer] Calamity Overhaul Sword FX set to {next} (effective: {OptimizerCache.EffectiveOverhaulSwordFx}; boss/world particles untouched).",
-                        Color.LightGreen);
+                        $"[UltraOptimizer] Calamity Overhaul Sword FX now activates automatically with your Performance Profile and Weapon Trail & Swing FX (effective: {OptimizerCache.EffectiveOverhaulSwordFx}). Use /{prefix} swingfx to adjust.",
+                        AccentColor);
                     break;
                 }
 
@@ -734,7 +720,7 @@ namespace UltraOptimizer.Commands
                         ? (OptimizerCache.ShouldCooperateWithMobilePerf ? " | MPS=Coop" : " | MPS=Override")
                         : string.Empty;
                     caller.Reply(
-                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}/{OptimizerCache.DetectedRendererBackend} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | SwordFX={OptimizerCache.EffectiveOverhaulSwordFx}({OptimizerCache.OverhaulSwordFx}) | FPS~{OptimizerCache.MeasuredFps:0} | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | Proj={OptimizerCache.ProjectileVisibility} | OwnVis={OptimizerCache.OwnWeaponVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
+                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}/{OptimizerCache.DetectedRendererBackend} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | FPS~{OptimizerCache.MeasuredFps:0} | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | OwnVis={OptimizerCache.OwnWeaponVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
                         AccentColor);
 
                     string mpsDetected = OptimizerCache.HasMobilePerfSuite ? "YES" : "NO";
@@ -813,7 +799,6 @@ namespace UltraOptimizer.Commands
             caller.Reply($"  /{prefix} help - Show this command list", HelpLineColor);
             caller.Reply($"  /{prefix} profile <auto|vanilla|bossboost|mobile|low|max|pc> - Switch Performance Profile", HelpLineColor);
             caller.Reply($"  /{prefix} particles [auto|least|low|balanced|high|max|custom] - Switch Particle Quality", HelpLineColor);
-            caller.Reply($"  /{prefix} swordfx [auto|vanilla|reduced|minimal] - Tune Calamity Overhaul Sword FX only", HelpLineColor);
             caller.Reply($"  /{prefix} swingfx [auto|off|light|balanced|strong|minimal] - Weapon Trail & Swing FX (6 tiers)", HelpLineColor);
             caller.Reply($"  /{prefix} weaponcap [auto|off|light|balanced|strong|minimal] - Friendly Projectile Draw Cap (separate from boss)", HelpLineColor);
             caller.Reply($"  /{prefix} bosscap [auto|off|light|balanced|strong|minimal] - Boss Projectile Draw Cap (>320px clutter only)", HelpLineColor);
@@ -829,8 +814,6 @@ namespace UltraOptimizer.Commands
             caller.Reply($"  /{prefix} bosslight [on|off] - Toggle Boss Lighting Guard (culls off-screen & caps boss light storms)", HelpLineColor);
             caller.Reply($"  /{prefix} bosssound [on|off] - Toggle Boss Sound Spam Throttle (caps one-shot boss audio bursts)", HelpLineColor);
             caller.Reply($"  /{prefix} antispiral [on|off] - Toggle Smooth Low-FPS Slowdown (seamless slowdown below 60 FPS, no mode ping-pong)", HelpLineColor);
-            caller.Reply($"  /{prefix} proj <0-3> - Projectile Visibility (0=All, 1=Hostile & Own, 2=Hostile Only, 3=None)", HelpLineColor);
-            caller.Reply($"  /{prefix} projboss - Toggle Apply Visibility Only in Bosses", HelpLineColor);
             caller.Reply($"  /{prefix} ownvis [0-100] - Set your own weapon visibility percentage (100=normal, 0=hidden)", HelpLineColor);
             caller.Reply($"  /{prefix} otherproj [on|off] - Toggle Hide Other Players' Weapons, Particles & Audio", HelpLineColor);
             caller.Reply($"  /{prefix} status - Show live FPS, profile, hardware GPU/CPU/renderer, stress stage, lighting, dust, MobilePerfSuite, HFS & conflict status", HelpLineColor);
@@ -940,35 +923,6 @@ namespace UltraOptimizer.Commands
             }
         }
 
-        private static bool TryParseProjMode(string arg, out ProjectileVisibilityMode mode)
-        {
-            switch (arg.ToLowerInvariant())
-            {
-                case "0":
-                case "all":
-                    mode = ProjectileVisibilityMode.All;
-                    return true;
-                case "1":
-                case "own":
-                case "hostileandown":
-                    mode = ProjectileVisibilityMode.HostileAndOwn;
-                    return true;
-                case "2":
-                case "hostile":
-                case "hostileonly":
-                    mode = ProjectileVisibilityMode.HostileOnly;
-                    return true;
-                case "3":
-                case "none":
-                case "off":
-                    mode = ProjectileVisibilityMode.None;
-                    return true;
-                default:
-                    mode = ProjectileVisibilityMode.All;
-                    return false;
-            }
-        }
-
         private static bool TryParseProfile(string arg, out DeviceProfileMode mode)
         {
             switch (arg.ToLowerInvariant())
@@ -1016,40 +970,6 @@ namespace UltraOptimizer.Commands
                     return true;
                 default:
                     mode = DeviceProfileMode.Auto;
-                    return false;
-            }
-        }
-
-        private static bool TryParseOverhaulSwordFx(string arg, out OverhaulSwordFxMode mode)
-        {
-            switch (arg.Trim().ToLowerInvariant())
-            {
-                case "auto":
-                case "default":
-                    mode = OverhaulSwordFxMode.Auto;
-                    return true;
-                case "vanilla":
-                case "full":
-                case "off":
-                case "0":
-                    mode = OverhaulSwordFxMode.Vanilla;
-                    return true;
-                case "reduced":
-                case "med":
-                case "medium":
-                case "half":
-                case "1":
-                    mode = OverhaulSwordFxMode.Reduced;
-                    return true;
-                case "minimal":
-                case "min":
-                case "low":
-                case "maxfps":
-                case "2":
-                    mode = OverhaulSwordFxMode.Minimal;
-                    return true;
-                default:
-                    mode = OverhaulSwordFxMode.Auto;
                     return false;
             }
         }

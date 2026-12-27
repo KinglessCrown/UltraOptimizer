@@ -518,7 +518,10 @@ namespace UltraOptimizer.Systems
                 }
             }
 
-            bool wantDisableAfterimages = OptimizerCache.DisableCalamityAfterimages && !OptimizerCache.IsCalmFlagshipOrPC && !OptimizerCache.PreserveVanillaVisuals;
+            bool wantDisableAfterimages =
+                OptimizerCache.EffectiveProjectileAfterimages == TrailAfterimageMode.Off &&
+                !OptimizerCache.IsCalmFlagshipOrPC &&
+                !OptimizerCache.PreserveVanillaVisuals;
             if (_afterimagesMember != null &&
                 (!_hasAppliedAfterimages || wantDisableAfterimages != _lastAppliedAfterimagesState))
             {
