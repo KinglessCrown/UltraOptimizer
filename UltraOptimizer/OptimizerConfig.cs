@@ -146,6 +146,13 @@ namespace UltraOptimizer
         Off
     }
 
+    public enum EffectResolutionScaleMode
+    {
+        Auto,
+        Full,
+        Half
+    }
+
     public enum FrameSkipOverrideMode
     {
         Unchanged,
@@ -204,8 +211,10 @@ namespace UltraOptimizer
                 Visuals.CutCosmeticFiltersAndWeather != OptimizerCache.CutCosmeticFiltersAndWeather ||
                 Visuals.EnvironmentDetail != OptimizerCache.EnvironmentDetail ||
                 Visuals.BackgroundParallax != OptimizerCache.BackgroundParallax ||
+                Visuals.EffectResolutionScale != OptimizerCache.EffectResolutionScale ||
                 BossesAndAdvanced.BossSkyMode != OptimizerCache.BossSkyMode ||
                 BossesAndAdvanced.EnableAdaptiveStressMode != OptimizerCache.EnableAdaptiveStressMode ||
+                BossesAndAdvanced.EnableTargetedThrottling != OptimizerCache.EnableTargetedThrottling ||
                 BossesAndAdvanced.AdaptiveFpsThreshold != OptimizerCache.AdaptiveFpsThreshold ||
                 DisableScreenshake != OptimizerCache.DisableScreenshake ||
                 DeviceProfile != OptimizerCache.DeviceProfile;
@@ -325,6 +334,9 @@ namespace UltraOptimizer
         [DefaultValue(BackgroundParallaxMode.Auto)]
         public BackgroundParallaxMode BackgroundParallax { get; set; } = BackgroundParallaxMode.Auto;
 
+        [DefaultValue(EffectResolutionScaleMode.Auto)]
+        public EffectResolutionScaleMode EffectResolutionScale { get; set; } = EffectResolutionScaleMode.Auto;
+
         [DefaultValue(LightingUpdateRateMode.Auto)]
         public LightingUpdateRateMode LightingUpdateRate { get; set; } = LightingUpdateRateMode.Auto;
 
@@ -376,6 +388,7 @@ namespace UltraOptimizer
                 GoreDetail == o.GoreDetail &&
                 EnvironmentDetail == o.EnvironmentDetail &&
                 BackgroundParallax == o.BackgroundParallax &&
+                EffectResolutionScale == o.EffectResolutionScale &&
                 NpcDebuffEffects == o.NpcDebuffEffects &&
                 CutCosmeticFiltersAndWeather == o.CutCosmeticFiltersAndWeather &&
                 DisableBackgroundDuringBoss == o.DisableBackgroundDuringBoss &&
@@ -396,6 +409,7 @@ namespace UltraOptimizer
             hc.Add(GoreDetail);
             hc.Add(EnvironmentDetail);
             hc.Add(BackgroundParallax);
+            hc.Add(EffectResolutionScale);
             hc.Add(NpcDebuffEffects);
             hc.Add(CutCosmeticFiltersAndWeather);
             hc.Add(DisableBackgroundDuringBoss);
@@ -420,6 +434,9 @@ namespace UltraOptimizer
         public BossSkyDetailMode BossSkyMode { get; set; } = BossSkyDetailMode.Full;
 
         [DefaultValue(true)]
+        public bool PreloadBossAssets { get; set; } = true;
+
+        [DefaultValue(true)]
         public bool FargoDirectTrails { get; set; } = true;
 
         [DefaultValue(LuminanceShaderMode.Keep)]
@@ -441,6 +458,9 @@ namespace UltraOptimizer
         [Header("$Mods.UltraOptimizer.Configs.Headers.AdaptiveFpsSettings")]
         [DefaultValue(true)]
         public bool EnableAdaptiveStressMode { get; set; } = true;
+
+        [DefaultValue(true)]
+        public bool EnableTargetedThrottling { get; set; } = true;
 
         [DefaultValue(45)]
         [Range(20, 120)]
@@ -470,12 +490,14 @@ namespace UltraOptimizer
             return obj is BossesAndAdvancedSettings o &&
                 BossRenderTargetCadence == o.BossRenderTargetCadence &&
                 BossSkyMode == o.BossSkyMode &&
+                PreloadBossAssets == o.PreloadBossAssets &&
                 LuminanceShaders == o.LuminanceShaders &&
                 CullOffscreenBossLighting == o.CullOffscreenBossLighting &&
                 ThrottleBossSoundSpam == o.ThrottleBossSoundSpam &&
                 BossProjectileFxCap == o.BossProjectileFxCap &&
                 FargoDirectTrails == o.FargoDirectTrails &&
                 EnableAdaptiveStressMode == o.EnableAdaptiveStressMode &&
+                EnableTargetedThrottling == o.EnableTargetedThrottling &&
                 AdaptiveFpsThreshold == o.AdaptiveFpsThreshold &&
                 FrameSkipOverride == o.FrameSkipOverride &&
                 FrameSkipAntiSpiral == o.FrameSkipAntiSpiral &&
@@ -489,12 +511,14 @@ namespace UltraOptimizer
             var hc = new HashCode();
             hc.Add(BossRenderTargetCadence);
             hc.Add(BossSkyMode);
+            hc.Add(PreloadBossAssets);
             hc.Add(LuminanceShaders);
             hc.Add(CullOffscreenBossLighting);
             hc.Add(ThrottleBossSoundSpam);
             hc.Add(BossProjectileFxCap);
             hc.Add(FargoDirectTrails);
             hc.Add(EnableAdaptiveStressMode);
+            hc.Add(EnableTargetedThrottling);
             hc.Add(AdaptiveFpsThreshold);
             hc.Add(FrameSkipOverride);
             hc.Add(FrameSkipAntiSpiral);

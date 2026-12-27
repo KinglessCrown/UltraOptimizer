@@ -938,7 +938,19 @@ namespace UltraOptimizer.Systems
                 {
                     object ses = _getScreenEffectSysInstance();
                     Array arr = ses != null ? _getScreenEffectsArray(ses) : null;
-                    if (arr != null)
+                    if (arr is object[] objArr)
+                    {
+                        for (int i = 0; i < objArr.Length; i++)
+                        {
+                            object fx = objArr[i];
+                            if (fx != null && _getScreenEffectActive(fx))
+                            {
+                                needsCapture = true;
+                                break;
+                            }
+                        }
+                    }
+                    else if (arr != null)
                     {
                         int len = arr.Length;
                         for (int i = 0; i < len; i++)

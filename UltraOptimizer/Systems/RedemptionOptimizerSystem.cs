@@ -541,7 +541,17 @@ namespace UltraOptimizer.Systems
             if (idx >= 0)
             {
                 Array arr = _getManualAdditiveCalls?.Invoke();
-                if (arr != null)
+                if (arr is object[] objArr)
+                {
+                    int actual = 0;
+                    for (int i = 0; i < objArr.Length; i++)
+                    {
+                        if (objArr[i] != null)
+                            actual++;
+                    }
+                    _manualAdditiveCallCount = actual;
+                }
+                else if (arr != null)
                 {
                     int actual = 0;
                     for (int i = 0; i < arr.Length; i++)
@@ -562,7 +572,9 @@ namespace UltraOptimizer.Systems
         private static void OnRemoveAdditiveCall(Action<int> orig, int index)
         {
             Array arr = _getManualAdditiveCalls?.Invoke();
-            bool hadEntry = arr != null && (uint)index < (uint)arr.Length && arr.GetValue(index) != null;
+            bool hadEntry = arr is object[] objArr
+                ? ((uint)index < (uint)objArr.Length && objArr[index] != null)
+                : (arr != null && (uint)index < (uint)arr.Length && arr.GetValue(index) != null);
             orig(index);
             if (hadEntry && _manualAdditiveCallCount > 0)
                 _manualAdditiveCallCount--;

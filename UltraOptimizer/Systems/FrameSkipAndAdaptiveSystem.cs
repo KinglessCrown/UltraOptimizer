@@ -32,6 +32,7 @@ namespace UltraOptimizer.Systems
         // Lightweight rendered-frame FPS meter (independent of Main.frameRate)
         private static long _fpsWindowStart;
         private static int _fpsFrameCount;
+        private static long _lastAllocBytes;
         private static int _lowFpsSamples;
         private static int _recoverFpsSamples;
         private static int _uncappedFpsSamples;
@@ -111,7 +112,7 @@ namespace UltraOptimizer.Systems
             bool isBeta = Mod.DisplayName != null && Mod.DisplayName.Contains("Beta", StringComparison.OrdinalIgnoreCase);
             string verTag = isBeta ? $"v{Mod.Version} Beta" : $"v{Mod.Version}";
             Mod.Logger.Info(
-                $"DeviceProfile [{verTag}]: mode={OptimizerCache.DeviceProfile}, effective={OptimizerCache.EffectiveProfileLabel}, particleProfile={OptimizerCache.ParticleProfile} (effective={OptimizerCache.EffectiveParticleProfile}), hideDust={OptimizerCache.HideDust}, envDetail={OptimizerCache.EnvironmentDetail}, gore={OptimizerCache.GoreDetail} (effective={OptimizerCache.EffectiveGoreDetail}), bgParallax={OptimizerCache.BackgroundParallax} (effective={OptimizerCache.EffectiveBackgroundParallax}), afterimages={OptimizerCache.ProjectileAfterimages} (effective={OptimizerCache.EffectiveProjectileAfterimages}), debuffFx={OptimizerCache.NpcDebuffEffects} (effective={OptimizerCache.EffectiveNpcDebuffEffects}), light={OptimizerCache.LightingOverride} (effective={OptimizerCache.EffectiveLightingOverride}), lightRate={OptimizerCache.LightingUpdateRate} (effective={OptimizerCache.EffectiveLightingUpdateRate}), dustLight={OptimizerCache.DustLightingMode}, bright={OptimizerCache.LightingBrightness:0.00}x, bossSky={OptimizerCache.BossSkyMode}, ownVis={OptimizerCache.OwnWeaponVisibility}%, minionVis={OptimizerCache.MinionVisibility}%, bossRtCadence={OptimizerCache.BossRenderTargetCadence}, lumShaders={OptimizerCache.LuminanceShaders} (detected={OptimizerCache.DetectedHardwareSummary}, gpu={OptimizerCache.DetectedGpuFamily}, cpu={OptimizerCache.DetectedCpuTier}, renderer={OptimizerCache.DetectedRendererBackend}, fillSensitive={OptimizerCache.IsFillRateSensitiveGpu}, highDrawOverhead={OptimizerCache.IsHighDrawCallOverheadRenderer}, weakCpu={OptimizerCache.IsWeakCpu}, runtime=.NET {OptimizerCache.RuntimeMajorVersion}, mobileLauncher={OptimizerCache.IsMobileLauncher}, mobilePerfCoop={OptimizerCache.ShouldCooperateWithMobilePerf}, mpsCfgLive={OptimizerCache.MobilePerfConfigLive}, mpsHotLoop={OptimizerCache.ShouldYieldMobilePerfHotLoop}, mpsModPack={OptimizerCache.ShouldYieldMobilePerfModPack}, mpsUi={OptimizerCache.ShouldYieldMobilePerfUi}, mpsDust={OptimizerCache.ShouldYieldMobilePerfDust}, mpsGore={OptimizerCache.ShouldYieldMobilePerfGore}, mpsVis={OptimizerCache.ShouldYieldMobilePerfVisuals}, mpsLightCad={OptimizerCache.ShouldYieldMobilePerfLightingCadence}, mpsHideOther={OptimizerCache.ShouldYieldMobilePerfOtherPlayerProjVisuals}, globalsSkipped={OptimizerCache.GlobalNpcItemSkippedAtLoad}, drs={OptimizerCache.IsDynamicResScaleEnabled}, decoupled={OptimizerCache.IsDecoupledWorldScaleEnabled}, extCleanup={OptimizerCache.ShouldYieldExternalCleanup}).");
+                $"DeviceProfile [{verTag}]: mode={OptimizerCache.DeviceProfile}, effective={OptimizerCache.EffectiveProfileLabel}, particleProfile={OptimizerCache.ParticleProfile} (effective={OptimizerCache.EffectiveParticleProfile}), hideDust={OptimizerCache.HideDust}, envDetail={OptimizerCache.EnvironmentDetail}, gore={OptimizerCache.GoreDetail} (effective={OptimizerCache.EffectiveGoreDetail}), bgParallax={OptimizerCache.BackgroundParallax} (effective={OptimizerCache.EffectiveBackgroundParallax}), effectRes={OptimizerCache.EffectResolutionScale} (effective={OptimizerCache.EffectiveEffectResolutionScale}), afterimages={OptimizerCache.ProjectileAfterimages} (effective={OptimizerCache.EffectiveProjectileAfterimages}), debuffFx={OptimizerCache.NpcDebuffEffects} (effective={OptimizerCache.EffectiveNpcDebuffEffects}), light={OptimizerCache.LightingOverride} (effective={OptimizerCache.EffectiveLightingOverride}), lightRate={OptimizerCache.LightingUpdateRate} (effective={OptimizerCache.EffectiveLightingUpdateRate}), dustLight={OptimizerCache.DustLightingMode}, bright={OptimizerCache.LightingBrightness:0.00}x, bossSky={OptimizerCache.BossSkyMode}, preloadBoss={OptimizerCache.PreloadBossAssets}, targetedThrottle={OptimizerCache.EnableTargetedThrottling}, ownVis={OptimizerCache.OwnWeaponVisibility}%, minionVis={OptimizerCache.MinionVisibility}%, bossRtCadence={OptimizerCache.BossRenderTargetCadence}, lumShaders={OptimizerCache.LuminanceShaders} (detected={OptimizerCache.DetectedHardwareSummary}, gpu={OptimizerCache.DetectedGpuFamily}, cpu={OptimizerCache.DetectedCpuTier}, renderer={OptimizerCache.DetectedRendererBackend}, fillSensitive={OptimizerCache.IsFillRateSensitiveGpu}, highDrawOverhead={OptimizerCache.IsHighDrawCallOverheadRenderer}, weakCpu={OptimizerCache.IsWeakCpu}, runtime=.NET {OptimizerCache.RuntimeMajorVersion}, mobileLauncher={OptimizerCache.IsMobileLauncher}, mobilePerfCoop={OptimizerCache.ShouldCooperateWithMobilePerf}, mpsCfgLive={OptimizerCache.MobilePerfConfigLive}, mpsHotLoop={OptimizerCache.ShouldYieldMobilePerfHotLoop}, mpsModPack={OptimizerCache.ShouldYieldMobilePerfModPack}, mpsUi={OptimizerCache.ShouldYieldMobilePerfUi}, mpsDust={OptimizerCache.ShouldYieldMobilePerfDust}, mpsGore={OptimizerCache.ShouldYieldMobilePerfGore}, mpsVis={OptimizerCache.ShouldYieldMobilePerfVisuals}, mpsLightCad={OptimizerCache.ShouldYieldMobilePerfLightingCadence}, mpsHideOther={OptimizerCache.ShouldYieldMobilePerfOtherPlayerProjVisuals}, globalsSkipped={OptimizerCache.GlobalNpcItemSkippedAtLoad}, drs={OptimizerCache.IsDynamicResScaleEnabled}, decoupled={OptimizerCache.IsDecoupledWorldScaleEnabled}, extCleanup={OptimizerCache.ShouldYieldExternalCleanup}).");
 
             var companions = new List<string>(3);
             if (OptimizerCache.ShouldCooperateWithMobilePerf) companions.Add("tML Pocket Launcher MobilePerfSuite");
@@ -529,6 +530,8 @@ namespace UltraOptimizer.Systems
             _hintPending = false;
             _tileFixNotified = false;
             _fpsFrameCount = 0;
+            _lastAllocBytes = 0;
+            OptimizerCache.MeasuredAllocMbPerSec = 0f;
             _lowFpsSamples = 0;
             _recoverFpsSamples = 0;
             _uncappedFpsSamples = 0;
@@ -660,6 +663,16 @@ namespace UltraOptimizer.Systems
             float instantFps = (float)(_fpsFrameCount / elapsedSec);
             _fpsWindowStart = now;
             _fpsFrameCount = 0;
+
+            long allocNow = GC.GetAllocatedBytesForCurrentThread();
+            if (_lastAllocBytes > 0 && allocNow >= _lastAllocBytes)
+            {
+                float instantMbPerSec = (float)((allocNow - _lastAllocBytes) / (1048576.0 * elapsedSec));
+                OptimizerCache.MeasuredAllocMbPerSec = OptimizerCache.MeasuredAllocMbPerSec <= 0.01f
+                    ? instantMbPerSec
+                    : OptimizerCache.MeasuredAllocMbPerSec * 0.65f + instantMbPerSec * 0.35f;
+            }
+            _lastAllocBytes = allocNow;
 
             // Fast-attack / slow-release EMA: react quickly to sudden boss FPS drops while keeping recovery smooth
             float alpha = instantFps < OptimizerCache.MeasuredFps ? 0.65f : 0.30f;

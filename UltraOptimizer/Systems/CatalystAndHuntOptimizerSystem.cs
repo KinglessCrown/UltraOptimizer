@@ -649,8 +649,12 @@ namespace UltraOptimizer.Systems
                 if (p != null && p.active && !_huntGetTendrilCursor(p))
                 {
                     Array ropes = _huntGetCursorRopes();
-                    if (ropes != null && ropes.Length == 1 && ropes.GetValue(0) == null)
-                        return;
+                    if (ropes != null && ropes.Length == 1)
+                    {
+                        object first = ropes is object[] objRopes ? objRopes[0] : ropes.GetValue(0);
+                        if (first == null)
+                            return;
+                    }
                 }
             }
 

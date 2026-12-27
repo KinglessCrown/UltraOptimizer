@@ -15,7 +15,7 @@ namespace UltraOptimizer.Commands
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "uo";
-        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
+        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
         public override string Description => $"Quick runtime toggles and help for UltraOptimizer {GetVersionTag()}.";
 
         internal static string GetVersionTag()
@@ -23,7 +23,7 @@ namespace UltraOptimizer.Commands
             Mod mod = ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>();
             Version v = mod?.Version;
             if (v == null)
-                return "v5.0.5.0";
+                return "v5.1.0.0";
             bool isBeta = mod.DisplayName != null && mod.DisplayName.Contains("Beta", StringComparison.OrdinalIgnoreCase);
             return isBeta ? $"v{v} Beta" : $"v{v}";
         }
@@ -460,6 +460,138 @@ namespace UltraOptimizer.Commands
                     break;
                 }
 
+                case "effectres":
+                case "halfres":
+                case "rtscale":
+                {
+                    EffectResolutionScaleMode nextRes;
+                    if (args.Length < 2)
+                    {
+                        nextRes = OptimizerCache.EffectResolutionScale switch
+                        {
+                            EffectResolutionScaleMode.Auto => EffectResolutionScaleMode.Half,
+                            EffectResolutionScaleMode.Half => EffectResolutionScaleMode.Full,
+                            _ => EffectResolutionScaleMode.Auto
+                        };
+                    }
+                    else if (!TryParseEffectResScale(args[1], out nextRes))
+                    {
+                        caller.Reply($"[UltraOptimizer] Invalid effect resolution. Use /{prefix} effectres <auto|full|half>.", Color.OrangeRed);
+                        return;
+                    }
+
+                    OptimizerCache.EffectResolutionScale = nextRes;
+                    OptimizerCache.BumpConfigRevision();
+                    OptimizerCache.PendingGraphicsSync = true;
+                    string drsNote = (OptimizerCache.IsDynamicResScaleEnabled || OptimizerCache.IsDecoupledWorldScaleEnabled)
+                        ? " (yielded to tML Pocket DRS/DecoupledWorldScale)"
+                        : string.Empty;
+                    caller.Reply(
+                        $"[UltraOptimizer] Screen Shader Effect Resolution set to {nextRes} (effective: {OptimizerCache.EffectiveEffectResolutionScale}{drsNote}).",
+                        AccentColor);
+                    break;
+                }
+
+                case "preload":
+                case "bosspreload":
+                {
+                    bool next;
+                    if (args.Length >= 2)
+                    {
+                        string v = args[1].Trim().ToLowerInvariant();
+                        if (v is "on" or "true" or "1") next = true;
+                        else if (v is "off" or "false" or "0") next = false;
+                        else
+                        {
+                            caller.Reply($"[UltraOptimizer] Use: /{prefix} preload [on|off]", Color.OrangeRed);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        next = !OptimizerCache.PreloadBossAssets;
+                    }
+
+                    OptimizerCache.PreloadBossAssets = next;
+                    OptimizerCache.BumpConfigRevision();
+                    int preloadedTexCount = global::UltraOptimizer.Systems.BossPreloadSystem.PreloadedTexturesCount;
+                    int warmedShaderCount = global::UltraOptimizer.Systems.BossPreloadSystem.WarmedShadersCount;
+                    caller.Reply(
+                        $"[UltraOptimizer] Boss Texture & Shader Preloading: {(next ? "ON" : "OFF")} (preloaded tex={preloadedTexCount}, shaders={warmedShaderCount}).",
+                        next ? Color.LightGreen : Color.Yellow);
+                    break;
+                }
+
+                case "targeted":
+                case "smartthrottle":
+                case "throttle":
+                {
+                    bool next;
+                    if (args.Length >= 2)
+                    {
+                        string v = args[1].Trim().ToLowerInvariant();
+                        if (v is "on" or "true" or "1") next = true;
+                        else if (v is "off" or "false" or "0") next = false;
+                        else
+                        {
+                            caller.Reply($"[UltraOptimizer] Use: /{prefix} targeted [on|off]", Color.OrangeRed);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        next = !OptimizerCache.EnableTargetedThrottling;
+                    }
+
+                    OptimizerCache.EnableTargetedThrottling = next;
+                    OptimizerCache.BumpConfigRevision();
+                    OptimizerCache.RefreshHotCullFlags();
+                    caller.Reply(
+                        $"[UltraOptimizer] Targeted Bottleneck Throttling: {(next ? "ON (slowest cosmetic bucket throttled first)" : "OFF (uniform Adaptive FPS scaling)")}.",
+                        next ? Color.LightGreen : Color.Yellow);
+                    break;
+                }
+
+                case "hotspots":
+                case "hotspot":
+                case "buckets":
+                case "churn":
+                {
+                    caller.Reply(global::UltraOptimizer.Systems.TargetedThrottleSystem.FormatHotspotsSummary(), AccentColor);
+                    break;
+                }
+
+                case "ab":
+                case "bench":
+                case "abtest":
+                {
+                    if (args.Length < 2)
+                    {
+                        caller.Reply(
+                            $"[UltraOptimizer AB] Usage: /{prefix} ab <feature|suite|stop> [secsPerPhase] (features: parallax, afterimages, debuff, lightrate, gore, bosssky, effectres, dustlight, hidedust, swingfx, weaponcap, fargotrails, lumshaders).",
+                            AccentColor);
+                        return;
+                    }
+
+                    string target = args[1].Trim().ToLowerInvariant();
+                    if (target is "stop" or "cancel" or "off")
+                    {
+                        caller.Reply(global::UltraOptimizer.Systems.BenchmarkAndAbSystem.StopUser(), AccentColor);
+                        return;
+                    }
+
+                    double secs = 5.0;
+                    if (args.Length >= 3 && double.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedSecs) && double.IsFinite(parsedSecs))
+                        secs = parsedSecs;
+
+                    string abReply;
+                    bool ok = target is "suite" or "all"
+                        ? global::UltraOptimizer.Systems.BenchmarkAndAbSystem.StartSuite(secs, out abReply)
+                        : global::UltraOptimizer.Systems.BenchmarkAndAbSystem.StartSingle(target, secs, out abReply);
+                    caller.Reply(abReply, ok ? Color.LightGreen : Color.OrangeRed);
+                    break;
+                }
+
                 case "otherproj":
                 case "otherplayers":
                 case "teammateproj":
@@ -849,8 +981,10 @@ namespace UltraOptimizer.Commands
                     string mpsState = OptimizerCache.HasMobilePerfSuite
                         ? (OptimizerCache.ShouldCooperateWithMobilePerf ? " | MPS=Coop" : " | MPS=Override")
                         : string.Empty;
+                    int statusPreloadedTex = global::UltraOptimizer.Systems.BossPreloadSystem.PreloadedTexturesCount;
+                    int statusWarmedShaders = global::UltraOptimizer.Systems.BossPreloadSystem.WarmedShadersCount;
                     caller.Reply(
-                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}/{OptimizerCache.DetectedRendererBackend} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | FPS~{OptimizerCache.MeasuredFps:0} | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, Rate={OptimizerCache.EffectiveLightingUpdateRate}({OptimizerCache.LightingUpdateRate}), {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}, Gore={OptimizerCache.EffectiveGoreDetail}({OptimizerCache.GoreDetail})) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | BossSky={OptimizerCache.EffectiveBossSkyMode} | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | OwnVis={OptimizerCache.OwnWeaponVisibility}% | MinionVis={OptimizerCache.MinionVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
+                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}/{OptimizerCache.DetectedRendererBackend} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | FPS~{OptimizerCache.MeasuredFps:0} | Alloc~{OptimizerCache.MeasuredAllocMbPerSec:0.1}MB/s | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Targeted={(OptimizerCache.EnableTargetedThrottling ? "ON" : "OFF")} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, Rate={OptimizerCache.EffectiveLightingUpdateRate}({OptimizerCache.LightingUpdateRate}), {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}, Gore={OptimizerCache.EffectiveGoreDetail}({OptimizerCache.GoreDetail})) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | EffectRes={OptimizerCache.EffectiveEffectResolutionScale}({OptimizerCache.EffectResolutionScale}) | BossSky={OptimizerCache.EffectiveBossSkyMode} | Preload={(OptimizerCache.PreloadBossAssets ? "ON" : "OFF")}({statusPreloadedTex}t/{statusWarmedShaders}s) | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | OwnVis={OptimizerCache.OwnWeaponVisibility}% | MinionVis={OptimizerCache.MinionVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
                         AccentColor);
 
                     string mpsDetected = OptimizerCache.HasMobilePerfSuite ? "YES" : "NO";
@@ -933,6 +1067,11 @@ namespace UltraOptimizer.Commands
             caller.Reply($"  /{prefix} weaponcap [auto|off|light|balanced|strong|minimal] - Friendly Projectile Draw Cap (separate from boss)", HelpLineColor);
             caller.Reply($"  /{prefix} bosscap [auto|off|light|balanced|strong|minimal] - Boss Projectile Draw Cap (>320px clutter only)", HelpLineColor);
             caller.Reply($"  /{prefix} bosssky [full|reduced|off] - Modded Boss Sky Shaders (full=normal, reduced=half-rate, off=disable)", HelpLineColor);
+            caller.Reply($"  /{prefix} effectres [auto|full|half] - Screen Shader Effect Resolution (50% shaders, 4x faster on phones)", HelpLineColor);
+            caller.Reply($"  /{prefix} preload [on|off] - Toggle budgeted Boss Texture & Shader Preloading", HelpLineColor);
+            caller.Reply($"  /{prefix} targeted [on|off] - Toggle Targeted Bottleneck Throttling (slowest cosmetic bucket first)", HelpLineColor);
+            caller.Reply($"  /{prefix} hotspots - Show live 6-bucket cosmetic pressure, active targeted deltas & Alloc MB/s", HelpLineColor);
+            caller.Reply($"  /{prefix} ab <feature|suite|stop> [secs] - Built-in ABBA A/B benchmark (1% Low FPS & Alloc MB/s diff)", HelpLineColor);
             caller.Reply($"  /{prefix} fargo [on|off] - Live toggle Optimize Fargo's Souls FX", HelpLineColor);
             caller.Reply($"  /{prefix} fargotrails [on|off] - Live toggle Fargo's Souls Direct Deathrays (0 RT switches)", HelpLineColor);
             caller.Reply($"  /{prefix} dust [off|boss|always] - Cycle or set Hide Dust (preserves 24 essential weapon dusts)", HelpLineColor);
@@ -950,7 +1089,7 @@ namespace UltraOptimizer.Commands
             caller.Reply($"  /{prefix} ownvis [0-100] - Set your own weapon visibility percentage (100=normal, 0=hidden)", HelpLineColor);
             caller.Reply($"  /{prefix} minionvis [0-100] - Set your own minion & sentry visibility percentage (100=normal, 0=hidden)", HelpLineColor);
             caller.Reply($"  /{prefix} otherproj [on|off] - Toggle Hide Other Players' Weapons, Particles & Audio", HelpLineColor);
-            caller.Reply($"  /{prefix} status - Show live FPS, profile, hardware GPU/CPU/renderer, stress stage, lighting, dust, MobilePerfSuite, HFS & conflict status", HelpLineColor);
+            caller.Reply($"  /{prefix} status - Show live FPS, Alloc MB/s, profile, hardware, targeted throttling, MobilePerfSuite & HFS status", HelpLineColor);
             caller.Reply("  Tip: Chat commands apply live for this session; open Mod Config -> UltraOptimizer Settings to save permanently.", HintColor);
         }
 
@@ -1333,13 +1472,41 @@ namespace UltraOptimizer.Commands
                     return false;
             }
         }
+
+        private static bool TryParseEffectResScale(string arg, out EffectResolutionScaleMode mode)
+        {
+            switch (arg.Trim().ToLowerInvariant())
+            {
+                case "auto":
+                case "default":
+                    mode = EffectResolutionScaleMode.Auto;
+                    return true;
+                case "full":
+                case "native":
+                case "100":
+                case "off":
+                case "1":
+                    mode = EffectResolutionScaleMode.Full;
+                    return true;
+                case "half":
+                case "50":
+                case "low":
+                case "on":
+                case "2":
+                    mode = EffectResolutionScaleMode.Half;
+                    return true;
+                default:
+                    mode = EffectResolutionScaleMode.Auto;
+                    return false;
+            }
+        }
     }
 
     public class UltraOptimizerAliasCommand : ModCommand
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "ou";
-        public override string Usage => "/ou <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
+        public override string Usage => "/ou <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
         public override string Description => $"Typo-friendly alias for /uo (UltraOptimizer {UltraOptimizerCommand.GetVersionTag()}).";
 
         public override void Action(CommandCaller caller, string input, string[] args)

@@ -77,7 +77,16 @@ namespace UltraOptimizer
         };
 
         public static float MeasuredFps = 60f;
+        public static float MeasuredAllocMbPerSec;
         public static bool ObservedUncappedFps;
+        public const int CosmeticBucketCount = 6;
+        public const int BucketDust = 0;
+        public const int BucketModParticles = 1;
+        public const int BucketParallax = 2;
+        public const int BucketAfterimages = 3;
+        public const int BucketDebuffFx = 4;
+        public const int BucketGore = 5;
+        public static readonly int[] TargetedBucketDelta = new int[CosmeticBucketCount];
         public static bool PendingFrameSkipApply = true;
         public static bool PendingHighFpsTileFix = true;
         public static bool PendingLightingSync = true;
@@ -181,6 +190,7 @@ namespace UltraOptimizer
         public static GoreDetailMode GoreDetail = GoreDetailMode.Auto;
         public static EnvironmentDetailMode EnvironmentDetail = EnvironmentDetailMode.Auto;
         public static BackgroundParallaxMode BackgroundParallax = BackgroundParallaxMode.Auto;
+        public static EffectResolutionScaleMode EffectResolutionScale = EffectResolutionScaleMode.Auto;
         public static DebuffFxThrottleMode NpcDebuffEffects = DebuffFxThrottleMode.Auto;
         public static TrailAfterimageMode ProjectileAfterimages = TrailAfterimageMode.Auto;
         public static bool CutCosmeticFiltersAndWeather = true;
@@ -200,12 +210,14 @@ namespace UltraOptimizer
         // Bosses & Advanced
         public static BossRtCadenceMode BossRenderTargetCadence = BossRtCadenceMode.Off;
         public static BossSkyDetailMode BossSkyMode = BossSkyDetailMode.Full;
+        public static bool PreloadBossAssets = true;
         public static LuminanceShaderMode LuminanceShaders = LuminanceShaderMode.Keep;
         public static bool CullOffscreenBossLighting = true;
         public static bool ThrottleBossSoundSpam = true;
         public static ProjDensityCapMode BossProjectileFxCap = ProjDensityCapMode.Auto;
         public static bool FargoDirectTrails = true;
         public static bool EnableAdaptiveStressMode = true;
+        public static bool EnableTargetedThrottling = true;
         public static int AdaptiveFpsThreshold = 45;
         public static FrameSkipOverrideMode FrameSkipOverride = FrameSkipOverrideMode.Unchanged;
         public static bool FrameSkipAntiSpiral = false;
@@ -337,7 +349,7 @@ namespace UltraOptimizer
                     return AdaptiveStressHeavy ? BackgroundParallaxMode.NoParallax : BackgroundParallaxMode.NoFarLayers;
 
                 // Mobile (or stressed Flagship/PC): bias proactively on fill-rate-sensitive GPUs (Mali/PowerVR) or GLES/ANGLE
-                int tier = EffectiveProfileQualityTier;
+                int tier = GetEffectiveBucketTier(BucketParallax);
                 if (tier >= 3 || (AnyBossAlive && (IsFillRateSensitiveGpu || IsHighDrawCallOverheadRenderer)))
                     return BackgroundParallaxMode.NoParallax;
 
@@ -361,6 +373,38 @@ namespace UltraOptimizer
         public static bool ShouldSkipSunAndMoonAndBiomeSkies =>
             EffectiveBackgroundParallax == BackgroundParallaxMode.MinimalWithSun;
 
+        public static EffectResolutionScaleMode EffectiveEffectResolutionScale
+        {
+            get
+            {
+                // Never double-downscale when tML Pocket Launcher's DRS or DecoupledWorldScale already scales world/effects
+                if (PreserveVanillaVisuals || IsDynamicResScaleEnabled || IsDecoupledWorldScaleEnabled)
+                    return EffectResolutionScaleMode.Full;
+
+                if (EffectResolutionScale != EffectResolutionScaleMode.Auto)
+                    return EffectResolutionScale;
+
+                if (IsCalmFlagshipOrPC)
+                    return EffectResolutionScaleMode.Full;
+
+                DeviceProfileMode eff = EffectiveProfile;
+                if (eff == DeviceProfileMode.MaxFPS || eff == DeviceProfileMode.UltraLow)
+                    return EffectResolutionScaleMode.Half;
+
+                if (eff == DeviceProfileMode.VanillaBossBoost)
+                    return AnyBossAlive ? EffectResolutionScaleMode.Half : EffectResolutionScaleMode.Full;
+
+                // Mobile: Half on fill-rate-sensitive GPUs (Mali/PowerVR) or high-overhead renderers during bosses/stress
+                int tier = GetEffectiveBucketTier(BucketModParticles);
+                if (tier >= 3 || ((AnyBossAlive || tier >= 1) && (IsFillRateSensitiveGpu || IsHighDrawCallOverheadRenderer)))
+                    return EffectResolutionScaleMode.Half;
+
+                return EffectResolutionScaleMode.Full;
+            }
+        }
+
+        public static bool UseHalfResModEffects => EffectiveEffectResolutionScale == EffectResolutionScaleMode.Half;
+
         public static TrailAfterimageMode EffectiveProjectileAfterimages
         {
             get
@@ -381,7 +425,7 @@ namespace UltraOptimizer
                 if (eff == DeviceProfileMode.VanillaBossBoost)
                     return AdaptiveStressHeavy ? TrailAfterimageMode.Minimal : TrailAfterimageMode.Half;
 
-                int tier = EffectiveProfileQualityTier;
+                int tier = GetEffectiveBucketTier(BucketAfterimages);
                 if (tier >= 4)
                     return TrailAfterimageMode.Off;
                 if (tier >= 3)
@@ -410,7 +454,7 @@ namespace UltraOptimizer
                 if (eff == DeviceProfileMode.VanillaBossBoost)
                     return AdaptiveStressHeavy ? DebuffFxThrottleMode.Minimal : DebuffFxThrottleMode.Reduced;
 
-                int tier = EffectiveProfileQualityTier;
+                int tier = GetEffectiveBucketTier(BucketDebuffFx);
                 if (tier >= 3 || (IsWeakCpu && (AnyBossAlive || tier >= 1)))
                     return DebuffFxThrottleMode.Minimal;
                 if (tier >= 1 || AnyBossAlive || IsWeakCpu)
@@ -496,7 +540,7 @@ namespace UltraOptimizer
                 if (eff == DeviceProfileMode.MaxFPS || eff == DeviceProfileMode.UltraLow || eff == DeviceProfileMode.VanillaBossBoost)
                     return (AnyBossAlive || AdaptiveStressHeavy) ? GoreDetailMode.Off : GoreDetailMode.Reduced;
 
-                int tier = EffectiveProfileQualityTier;
+                int tier = GetEffectiveBucketTier(BucketGore);
                 if (tier >= 3)
                     return GoreDetailMode.Off;
                 if (tier >= 1 || AnyBossAlive)
@@ -615,7 +659,21 @@ namespace UltraOptimizer
             }
         }
 
-        // Dedicated Particle Profile resolution connected directly to DeviceProfile + EffectiveProfileQualityTier.
+        /// <summary>
+        /// Returns the targeted quality tier (0..4) for a specific cosmetic bucket.
+        /// When Targeted Throttling is enabled during FPS stress, only the slowest cosmetic bucket(s)
+        /// step down extra tiers while cool/idle buckets keep higher visual fidelity.
+        /// </summary>
+        public static int GetEffectiveBucketTier(int bucket)
+        {
+            int baseTier = EffectiveProfileQualityTier;
+            if (baseTier <= 0 || !EnableTargetedThrottling || !AdaptiveStressActive || (uint)bucket >= (uint)TargetedBucketDelta.Length)
+                return baseTier;
+
+            return Math.Clamp(baseTier + TargetedBucketDelta[bucket], 0, 4);
+        }
+
+        // Dedicated Particle Profile resolution connected directly to DeviceProfile + Targeted Quality Tier.
         public static ParticleProfileMode EffectiveParticleProfile
         {
             get
@@ -631,7 +689,8 @@ namespace UltraOptimizer
                 if (eff == DeviceProfileMode.VanillaBossBoost && !AnyBossAlive)
                     return ParticleProfileMode.Maximum;
 
-                return EffectiveProfileQualityTier switch
+                int pTier = Math.Max(GetEffectiveBucketTier(BucketDust), GetEffectiveBucketTier(BucketModParticles));
+                return pTier switch
                 {
                     0 => ParticleProfileMode.High,
                     1 => ParticleProfileMode.Balanced,
@@ -664,7 +723,7 @@ namespace UltraOptimizer
                 if (eff == DeviceProfileMode.FlagshipOrPC)
                     return AdaptiveStressLevel >= 3 ? OverhaulSwordFxMode.Reduced : OverhaulSwordFxMode.Vanilla;
 
-                return EffectiveProfileQualityTier switch
+                return GetEffectiveBucketTier(BucketAfterimages) switch
                 {
                     0 => OverhaulSwordFxMode.Vanilla,
                     1 or 2 => OverhaulSwordFxMode.Reduced,
@@ -692,7 +751,7 @@ namespace UltraOptimizer
                     return ProjDensityCapMode.Off;
                 }
 
-                return MapAdaptiveLevelToCapMode(EffectiveProfileQualityTier);
+                return MapAdaptiveLevelToCapMode(GetEffectiveBucketTier(BucketAfterimages));
             }
         }
 
@@ -731,7 +790,7 @@ namespace UltraOptimizer
                     return UniversalWeaponFxMode.Off;
                 }
 
-                return MapAdaptiveLevelToWeaponFxMode(EffectiveProfileQualityTier);
+                return MapAdaptiveLevelToWeaponFxMode(GetEffectiveBucketTier(BucketAfterimages));
             }
         }
 
@@ -755,8 +814,8 @@ namespace UltraOptimizer
                 if (eff == DeviceProfileMode.UltraLow || eff == DeviceProfileMode.MaxFPS)
                     return DustLightingMode.DisableAlways;
 
-                // Mobile (Balanced): DisableInBoss at healthy/medium FPS; DisableAlways under Strong/Minimal stress
-                return EffectiveProfileQualityTier >= 3
+                // Mobile (Balanced): DisableInBoss at healthy/medium FPS; DisableAlways under Strong/Minimal Dust pressure
+                return GetEffectiveBucketTier(BucketDust) >= 3
                     ? DustLightingMode.DisableAlways
                     : DustLightingMode.DisableInBoss;
             }
@@ -2303,6 +2362,7 @@ namespace UltraOptimizer
             GoreDetail = vis.GoreDetail;
             EnvironmentDetail = vis.EnvironmentDetail;
             BackgroundParallax = vis.BackgroundParallax;
+            EffectResolutionScale = vis.EffectResolutionScale;
             NpcDebuffEffects = vis.NpcDebuffEffects;
             ProjectileAfterimages = vis.ProjectileAfterimages;
             CutCosmeticFiltersAndWeather = vis.CutCosmeticFiltersAndWeather;
@@ -2316,12 +2376,14 @@ namespace UltraOptimizer
 
             BossRenderTargetCadence = adv.BossRenderTargetCadence;
             BossSkyMode = adv.BossSkyMode;
+            PreloadBossAssets = adv.PreloadBossAssets;
             LuminanceShaders = adv.LuminanceShaders;
             CullOffscreenBossLighting = adv.CullOffscreenBossLighting;
             ThrottleBossSoundSpam = adv.ThrottleBossSoundSpam;
             BossProjectileFxCap = adv.BossProjectileFxCap;
             FargoDirectTrails = adv.FargoDirectTrails;
             EnableAdaptiveStressMode = adv.EnableAdaptiveStressMode;
+            EnableTargetedThrottling = adv.EnableTargetedThrottling;
             AdaptiveFpsThreshold = Math.Clamp(adv.AdaptiveFpsThreshold, 20, 120);
             FrameSkipOverride = adv.FrameSkipOverride;
             FrameSkipAntiSpiral = adv.FrameSkipAntiSpiral;
@@ -2655,6 +2717,7 @@ namespace UltraOptimizer
             GoreDetail = GoreDetailMode.Auto;
             EnvironmentDetail = EnvironmentDetailMode.Auto;
             BackgroundParallax = BackgroundParallaxMode.Auto;
+            EffectResolutionScale = EffectResolutionScaleMode.Auto;
             NpcDebuffEffects = DebuffFxThrottleMode.Auto;
             ProjectileAfterimages = TrailAfterimageMode.Auto;
             CutCosmeticFiltersAndWeather = true;
@@ -2670,12 +2733,14 @@ namespace UltraOptimizer
 
             BossRenderTargetCadence = BossRtCadenceMode.Off;
             BossSkyMode = BossSkyDetailMode.Full;
+            PreloadBossAssets = true;
             LuminanceShaders = LuminanceShaderMode.Keep;
             CullOffscreenBossLighting = true;
             ThrottleBossSoundSpam = true;
             BossProjectileFxCap = ProjDensityCapMode.Auto;
             FargoDirectTrails = true;
             EnableAdaptiveStressMode = true;
+            EnableTargetedThrottling = true;
             AdaptiveFpsThreshold = 45;
             FrameSkipOverride = FrameSkipOverrideMode.Unchanged;
             FrameSkipAntiSpiral = false;
@@ -2711,6 +2776,8 @@ namespace UltraOptimizer
             AnyBossAlive = false;
             AdaptiveStressLevel = 0;
             MeasuredFps = 60f;
+            MeasuredAllocMbPerSec = 0f;
+            Array.Clear(TargetedBucketDelta, 0, TargetedBucketDelta.Length);
             ObservedUncappedFps = false;
             PendingFrameSkipApply = true;
             PendingHighFpsTileFix = true;

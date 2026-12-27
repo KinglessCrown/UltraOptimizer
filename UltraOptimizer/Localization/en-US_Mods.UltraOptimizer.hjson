@@ -149,6 +149,13 @@ Configs: {
 		Off.Label: Off (Disable Boss Skies)
 	}
 
+	EffectResolutionScaleMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Profile + GPU)
+		Full.Label: Full (100% Native)
+		Half.Label: Half (50% Shaders, 4x Faster)
+	}
+
 	Headers: {
 		VisualsAndWorld: "[i:9] World & Environment"
 		WeaponEffects: "[i:3099] Weapon & Projectile Effects"
@@ -221,12 +228,12 @@ Configs: {
 
 		Visuals: {
 			Label: Visuals, Weapons & Mod FX
-			Tooltip: World detail, background parallax, lighting update rate, gore detail, dust/debuff FX, screen filters, entity culling, projectile afterimages, weapon FX, and Fargo/Calamity optimizers.
+			Tooltip: World detail, background parallax, half-res effect shaders, lighting update rate, gore detail, dust/debuff FX, screen filters, entity culling, projectile afterimages, weapon FX, and Fargo/Calamity optimizers.
 		}
 
 		BossesAndAdvanced: {
 			Label: Bosses, Adaptive FPS & Engine
-			Tooltip: Boss projectile caps, modded boss sky shaders, Fargo direct deathrays, Luminance shaders, boss lighting/audio/RT hooks, Adaptive FPS scaling, Frame Skip, and launcher compatibility.
+			Tooltip: Boss projectile caps, modded boss sky shaders, boss asset preloading, Fargo direct deathrays, Luminance shaders, boss lighting/audio/RT hooks, Targeted Adaptive FPS scaling, Frame Skip, and launcher compatibility.
 		}
 
 		CustomParticles: {
@@ -246,6 +253,11 @@ Configs: {
 		BackgroundParallax: {
 			Label: Surface Background Parallax
 			Tooltip: Cuts full-screen surface parallax overdraw layers while preserving sky gradients and 100% of boss CustomSkies (zero conflict with MobilePerfSuite). Auto follows your Profile, Adaptive FPS, GPU family (Mali/PowerVR/Adreno), and renderer (GLES/ANGLE/Vulkan).
+		}
+
+		EffectResolutionScale: {
+			Label: Screen Shader Effect Resolution
+			Tooltip: Renders active full-screen FilterManager shader passes at 50% resolution (4x fewer pixels shaded) and bilinear-stretches them back while keeping HUD, text, and non-shader frames 100% native sharpness. Auto activates on Ultra-Low/MaxFPS or fill-rate-bound mobile GPUs and auto-yields when tML Pocket DRS or DecoupledWorldScale is enabled. (/uo effectres)
 		}
 
 		LightingUpdateRate: {
@@ -327,6 +339,11 @@ Configs: {
 			Tooltip: Opt-in control for heavy modded boss CustomSky backgrounds (Calamity, Infernum, Wrath of the Gods, WoTM, Catalyst, Overhaul). Full (default) keeps all boss skies untouched; Reduced halves SkyManager.Update overhead with zero flicker; Off disables modded boss sky shaders for max GPU FPS while preserving calm biome skies. (/uo bosssky)
 		}
 
+		PreloadBossAssets: {
+			Label: Preload Boss Textures & Shaders
+			Tooltip: Budgeted (<= 1.2 ms/tick) preloader that asynchronously requests boss NPC/projectile textures and warms shaders when holding a boss summon item or when a boss spawns to reduce first-attack stutter. Auto-yields shader warmup to tML Pocket Launcher. (/uo preload)
+		}
+
 		FargoDirectTrails: {
 			Label: Fargo's Souls Direct Deathrays
 			Tooltip: Live toggle (On by default on Mobile/Ultra-Low/Max FPS/Boss Boost; auto-disabled on Flagship/PC & Vanilla). Draws all 76 Fargo's Souls weapon and boss deathrays directly without per-beam RenderTarget switches while keeping beams crisp. (/uo fargotrails)
@@ -355,6 +372,11 @@ Configs: {
 		EnableAdaptiveStressMode: {
 			Label: Adaptive FPS Scaling
 			Tooltip: Smooth 5-stage quality scaling (Full -> Light -> Balanced -> Strong -> Minimal). Keeps higher quality above your Adaptive FPS Target and steps down smoothly when FPS drops.
+		}
+
+		EnableTargetedThrottling: {
+			Label: Targeted Bottleneck Throttling
+			Tooltip: Live hotspot scaler (On by default). Measures 6 cosmetic buckets (Dust, Mod Particles, Parallax, Afterimages, Debuff FX, Gore) and steps down only the slowest bottleneck first while keeping idle/cool visuals crisp. Inspect live with /uo hotspots. (/uo targeted)
 		}
 
 		AdaptiveFpsThreshold: {
