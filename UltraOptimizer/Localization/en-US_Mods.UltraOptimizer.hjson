@@ -192,9 +192,14 @@ Configs: {
 			Tooltip: Only applies Projectile Visibility while a boss is alive. (/uo projboss)
 		}
 
+		OwnWeaponVisibility: {
+			Label: Own Weapon Visibility (%)
+			Tooltip: Controls how visible your own weapon projectiles and held weapon are (100% = full normal visibility, 1-99% = smooth fade across vanilla and modded weapons, 0% = completely hidden). Pets, hooks, kites, and revive auras stay visible. (/uo ownvis 0-100)
+		}
+
 		HideOtherPlayerProjectiles: {
-			Label: Hide Other Players' Projectiles
-			Tooltip: Multiplayer FPS & clarity toggle (Off by default). Hides other players' weapon projectiles, minions, sentries, and pets AND suppresses their dust, dynamic light, and attack audio, while keeping your own, hostile attacks, world projectiles, fishing bobbers, and revive auras untouched. (/uo otherproj)
+			Label: Hide Other Players' Weapons & FX
+			Tooltip: Multiplayer FPS & clarity toggle (Off by default). Hides other players' weapon projectiles, swings, minions, sentries, and pets AND suppresses their dust, Calamity/Luminance particles, dynamic light, and modded weapon audio, while keeping your own, hostile attacks, world projectiles, fishing bobbers, and revive auras untouched. (/uo otherproj)
 		}
 
 		DisableScreenshake: {
@@ -263,7 +268,7 @@ Configs: {
 
 		OffscreenEntityCulling: {
 			Label: Off-Screen Entity Culling
-			Tooltip: Skips drawing off-screen NPCs, dropped items, friendly projectiles, and far hostile projectiles (beams stay visible; auto-yields to tML Pocket Launcher).
+			Tooltip: Skips rendering off-screen NPCs, worm boss body/tail segments, dropped items, friendly projectiles, and off-screen hostile boss projectiles while keeping 100% of on-screen attacks, worm heads, and beams visible.
 		}
 
 		HideCombatText: {
@@ -307,7 +312,7 @@ Configs: {
 
 		BossProjectileFxCap: {
 			Label: Boss Projectile Draw Cap
-			Tooltip: Draw cap for distant non-beam hostile boss clutter past 320px only (separate from Friendly Projectile Draw Cap; close hazards and all beams/telegraphs stay 100% visible). In Auto, stays Off at healthy FPS (Off on Flagship/PC & Vanilla). (/uo bosscap)
+			Tooltip: Optional draw cap for distant non-beam hostile boss clutter past 320px (separate from Friendly Projectile Draw Cap; close hazards and all beams/telegraphs stay 100% visible). In Auto, stays Off so on-screen boss projectiles are never hidden; off-screen boss projectiles are still culled automatically. (/uo bosscap)
 		}
 
 		FargoDirectTrails: {

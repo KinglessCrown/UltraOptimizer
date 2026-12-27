@@ -501,7 +501,9 @@ namespace UltraOptimizer.Systems
                 }
 
                 int maxOnscreenPerTick = inBoss
-                    ? ((OptimizerCache.EffectiveIsUltraLow || OptimizerCache.AdaptiveStressHeavy) ? 240 : 420)
+                    ? ((OptimizerCache.EffectiveIsUltraLow || OptimizerCache.AdaptiveStressHeavy)
+                        ? 180
+                        : ((OptimizerCache.AdaptiveStressActive || OptimizerCache.IsHighDrawCallOverheadRenderer || OptimizerCache.IsFillRateSensitiveGpu) ? 260 : 380))
                     : ufx switch
                     {
                         UniversalWeaponFxMode.Light => 480,

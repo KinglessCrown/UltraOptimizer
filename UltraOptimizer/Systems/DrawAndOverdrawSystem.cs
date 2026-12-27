@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using MonoMod.RuntimeDetour;
 using ReLogic.Utilities;
 using Terraria;
 using Terraria.Audio;
+using Terraria.DataStructures;
 using Terraria.Enums;
 using Terraria.Graphics;
 using Terraria.Graphics.Effects;
@@ -29,6 +31,12 @@ namespace UltraOptimizer.Systems
     {
         private delegate SlotId OrigPlayInnerDelegate(SoundPlayer self, in SoundStyle style, Vector2? position, SoundUpdateCallback updateCallback);
         private delegate SlotId HookPlayInnerDelegate(OrigPlayInnerDelegate orig, SoundPlayer self, in SoundStyle style, Vector2? position, SoundUpdateCallback updateCallback);
+        private delegate void OrigEntitySpriteDrawFloat(Texture2D texture, Vector2 position, Rectangle? sourceRectangle, Color color, float rotation, Vector2 origin, float scale, SpriteEffects effects, float worthless);
+        private delegate void HookEntitySpriteDrawFloat(OrigEntitySpriteDrawFloat orig, Texture2D texture, Vector2 position, Rectangle? sourceRectangle, Color color, float rotation, Vector2 origin, float scale, SpriteEffects effects, float worthless);
+        private delegate void OrigEntitySpriteDrawVec(Texture2D texture, Vector2 position, Rectangle? sourceRectangle, Color color, float rotation, Vector2 origin, Vector2 scale, SpriteEffects effects, float worthless);
+        private delegate void HookEntitySpriteDrawVec(OrigEntitySpriteDrawVec orig, Texture2D texture, Vector2 position, Rectangle? sourceRectangle, Color color, float rotation, Vector2 origin, Vector2 scale, SpriteEffects effects, float worthless);
+        private delegate void OrigEntitySpriteDrawData(DrawData data);
+        private delegate void HookEntitySpriteDrawData(OrigEntitySpriteDrawData orig, DrawData data);
 
         private static readonly string[] CosmeticFilterKeys =
         {
@@ -126,6 +134,15 @@ namespace UltraOptimizer.Systems
         private static bool _playerItemCheckAudioHookAttached;
         private static Hook _otherPlayerAudioHook;
         private static bool _otherPlayerAudioAttachAttempted;
+        private static Hook _mpMeleeEffectsHook;
+        private static Hook _mpUseStyleHook;
+        private static Hook _mpHoldItemHook;
+        private static Hook _mpProjOnSpawnHook;
+        private static bool _heldItemDrawHookAttached;
+        private static bool _ownWeaponEntityDrawAttachAttempted;
+        private static Hook _entitySpriteDrawFloatHook;
+        private static Hook _entitySpriteDrawVecHook;
+        private static Hook _entitySpriteDrawDataHook;
         private static Hook _projPostDrawSkipHook;
         private static bool _pendingProjPostDrawSkipAttach;
 
@@ -427,9 +444,23 @@ namespace UltraOptimizer.Systems
                  OptimizerCache.ActiveFriendlyProjCull ||
                  OptimizerCache.ActiveHostileProjCull ||
                  OptimizerCache.HideOtherPlayerProjectiles ||
+                 OptimizerCache.OwnWeaponVisibility == 0 ||
                  OptimizerCache.ProjectileVisibility != ProjectileVisibilityMode.All) &&
                 global::UltraOptimizer.Globals.OptimizerGlobalProjectile.WasDrawSkippedThisFrame(projectile.whoAmI))
             {
+                return;
+            }
+
+            if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
+            {
+                try
+                {
+                    orig(projectile, lightColor * OptimizerCache.ActiveOwnWeaponDrawAlpha);
+                }
+                finally
+                {
+                    global::UltraOptimizer.Globals.OptimizerGlobalProjectile.RestoreOwnWeaponDrawState(projectile);
+                }
                 return;
             }
 
@@ -780,6 +811,20 @@ namespace UltraOptimizer.Systems
                 EnsureOtherPlayerAudioHooksAttached();
             }
 
+            if (!_heldItemDrawHookAttached &&
+                (OptimizerCache.OwnWeaponVisibility < 100 ||
+                 (Main.netMode == NetmodeID.MultiplayerClient && OptimizerCache.HideOtherPlayerProjectiles)))
+            {
+                EnsureHeldItemDrawHookAttached();
+            }
+
+            if (!_ownWeaponEntityDrawAttachAttempted &&
+                OptimizerCache.OwnWeaponVisibility > 0 &&
+                OptimizerCache.OwnWeaponVisibility < 100)
+            {
+                EnsureOwnWeaponEntityDrawHooksAttached();
+            }
+
             bool bgPollTick = (_bgWasDisabledByMod || OptimizerCache.HideBackground || OptimizerCache.DisableBackgroundDuringBoss) && tick % 10 == 3;
             if (bossStateChanged || bgPollTick || tick % 30 == 7)
             {
@@ -787,6 +832,186 @@ namespace UltraOptimizer.Systems
                 SyncLightingMode();
             }
 
+        }
+
+        private static bool IsWeaponItem(Item item)
+        {
+            if (item == null || item.IsAir)
+                return false;
+            if (item.pick > 0 || item.axe > 0 || item.hammer > 0 || item.fishingPole > 0 ||
+                item.createTile >= 0 || item.createWall >= 0)
+                return false;
+            return item.damage > 0;
+        }
+
+        private void EnsureHeldItemDrawHookAttached()
+        {
+            if (_heldItemDrawHookAttached || Main.dedServ)
+                return;
+
+            try
+            {
+                On_PlayerDrawLayers.DrawPlayer_27_HeldItem += OnDrawPlayerHeldItem;
+                _heldItemDrawHookAttached = true;
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"On_PlayerDrawLayers.DrawPlayer_27_HeldItem hook skipped: {ex.Message}");
+            }
+        }
+
+        private static void OnDrawPlayerHeldItem(On_PlayerDrawLayers.orig_DrawPlayer_27_HeldItem orig, ref PlayerDrawSet drawinfo)
+        {
+            Player player = drawinfo.drawPlayer;
+            if (player != null && !Main.gameMenu && OptimizerCache.ConfigLoaded && IsWeaponItem(drawinfo.heldItem))
+            {
+                if (player.whoAmI == Main.myPlayer)
+                {
+                    int ownVis = OptimizerCache.OwnWeaponVisibility;
+                    if (ownVis <= 0)
+                        return;
+
+                    if (ownVis < 100)
+                    {
+                        List<DrawData> cache = drawinfo.DrawDataCache;
+                        int beforeCount = cache != null ? cache.Count : 0;
+                        orig(ref drawinfo);
+                        if (cache != null)
+                        {
+                            float scale = ownVis * 0.01f;
+                            for (int i = beforeCount; i < cache.Count; i++)
+                            {
+                                DrawData d = cache[i];
+                                d.color *= scale;
+                                cache[i] = d;
+                            }
+                        }
+                        return;
+                    }
+                }
+                else if (OptimizerCache.HideOtherPlayerProjectiles &&
+                    Main.netMode == NetmodeID.MultiplayerClient &&
+                    (uint)player.whoAmI < (uint)Main.maxPlayers &&
+                    (player.itemAnimation > 0 || player.itemTime > 0 || player.channel))
+                {
+                    return;
+                }
+            }
+
+            orig(ref drawinfo);
+        }
+
+        private void EnsureOwnWeaponEntityDrawHooksAttached()
+        {
+            if (_ownWeaponEntityDrawAttachAttempted || Main.dedServ)
+                return;
+
+            _ownWeaponEntityDrawAttachAttempted = true;
+            int hooked = 0;
+
+            try
+            {
+                MethodInfo mFloat = typeof(Main).GetMethod(
+                    "EntitySpriteDraw",
+                    BindingFlags.Static | BindingFlags.Public,
+                    null,
+                    new[] { typeof(Texture2D), typeof(Vector2), typeof(Rectangle?), typeof(Color), typeof(float), typeof(Vector2), typeof(float), typeof(SpriteEffects), typeof(float) },
+                    null);
+                if (mFloat != null && mFloat.ReturnType == typeof(void))
+                {
+                    _entitySpriteDrawFloatHook = new Hook(mFloat, (HookEntitySpriteDrawFloat)OnEntitySpriteDrawFloat);
+                    hooked++;
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"DrawOpt EntitySpriteDraw(float) own-weapon fade hook skipped: {ex.Message}");
+            }
+
+            try
+            {
+                MethodInfo mVec = typeof(Main).GetMethod(
+                    "EntitySpriteDraw",
+                    BindingFlags.Static | BindingFlags.Public,
+                    null,
+                    new[] { typeof(Texture2D), typeof(Vector2), typeof(Rectangle?), typeof(Color), typeof(float), typeof(Vector2), typeof(Vector2), typeof(SpriteEffects), typeof(float) },
+                    null);
+                if (mVec != null && mVec.ReturnType == typeof(void))
+                {
+                    _entitySpriteDrawVecHook = new Hook(mVec, (HookEntitySpriteDrawVec)OnEntitySpriteDrawVec);
+                    hooked++;
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"DrawOpt EntitySpriteDraw(Vector2) own-weapon fade hook skipped: {ex.Message}");
+            }
+
+            try
+            {
+                MethodInfo mData = typeof(Main).GetMethod(
+                    "EntitySpriteDraw",
+                    BindingFlags.Static | BindingFlags.Public,
+                    null,
+                    new[] { typeof(DrawData) },
+                    null);
+                if (mData != null && mData.ReturnType == typeof(void))
+                {
+                    _entitySpriteDrawDataHook = new Hook(mData, (HookEntitySpriteDrawData)OnEntitySpriteDrawData);
+                    hooked++;
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"DrawOpt EntitySpriteDraw(DrawData) own-weapon fade hook skipped: {ex.Message}");
+            }
+
+            if (hooked > 0)
+                Mod.Logger.Info($"DrawOpt: OwnWeaponVisibility EntitySpriteDraw hooks active ({hooked}/3).");
+        }
+
+        private static void OnEntitySpriteDrawFloat(
+            OrigEntitySpriteDrawFloat orig,
+            Texture2D texture,
+            Vector2 position,
+            Rectangle? sourceRectangle,
+            Color color,
+            float rotation,
+            Vector2 origin,
+            float scale,
+            SpriteEffects effects,
+            float worthless)
+        {
+            float alpha = OptimizerCache.ActiveOwnWeaponDrawAlpha;
+            if (alpha < 0.999f)
+                color *= alpha;
+            orig(texture, position, sourceRectangle, color, rotation, origin, scale, effects, worthless);
+        }
+
+        private static void OnEntitySpriteDrawVec(
+            OrigEntitySpriteDrawVec orig,
+            Texture2D texture,
+            Vector2 position,
+            Rectangle? sourceRectangle,
+            Color color,
+            float rotation,
+            Vector2 origin,
+            Vector2 scale,
+            SpriteEffects effects,
+            float worthless)
+        {
+            float alpha = OptimizerCache.ActiveOwnWeaponDrawAlpha;
+            if (alpha < 0.999f)
+                color *= alpha;
+            orig(texture, position, sourceRectangle, color, rotation, origin, scale, effects, worthless);
+        }
+
+        private static void OnEntitySpriteDrawData(OrigEntitySpriteDrawData orig, DrawData data)
+        {
+            float alpha = OptimizerCache.ActiveOwnWeaponDrawAlpha;
+            if (alpha < 0.999f)
+                data.color *= alpha;
+            orig(data);
         }
 
         private void EnsureOtherPlayerAudioHooksAttached()
@@ -828,6 +1053,86 @@ namespace UltraOptimizer.Systems
 
             try
             {
+                MethodInfo meleeFx = typeof(ItemLoader).GetMethod(
+                    "MeleeEffects",
+                    BindingFlags.Static | BindingFlags.Public,
+                    null,
+                    new[] { typeof(Item), typeof(Player), typeof(Rectangle) },
+                    null);
+                if (meleeFx != null && meleeFx.ReturnType == typeof(void))
+                {
+                    _mpMeleeEffectsHook = new Hook(
+                        meleeFx,
+                        (Action<Action<Item, Player, Rectangle>, Item, Player, Rectangle>)OnItemLoaderMeleeEffects);
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"DrawOpt ItemLoader.MeleeEffects MP guard skipped: {ex.Message}");
+            }
+
+            try
+            {
+                MethodInfo useStyle = typeof(ItemLoader).GetMethod(
+                    "UseStyle",
+                    BindingFlags.Static | BindingFlags.Public,
+                    null,
+                    new[] { typeof(Item), typeof(Player), typeof(Rectangle) },
+                    null);
+                if (useStyle != null && useStyle.ReturnType == typeof(void))
+                {
+                    _mpUseStyleHook = new Hook(
+                        useStyle,
+                        (Action<Action<Item, Player, Rectangle>, Item, Player, Rectangle>)OnItemLoaderUseStyle);
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"DrawOpt ItemLoader.UseStyle MP guard skipped: {ex.Message}");
+            }
+
+            try
+            {
+                MethodInfo holdItem = typeof(ItemLoader).GetMethod(
+                    "HoldItem",
+                    BindingFlags.Static | BindingFlags.Public,
+                    null,
+                    new[] { typeof(Item), typeof(Player) },
+                    null);
+                if (holdItem != null && holdItem.ReturnType == typeof(void))
+                {
+                    _mpHoldItemHook = new Hook(
+                        holdItem,
+                        (Action<Action<Item, Player>, Item, Player>)OnItemLoaderHoldItem);
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"DrawOpt ItemLoader.HoldItem MP guard skipped: {ex.Message}");
+            }
+
+            try
+            {
+                MethodInfo projOnSpawn = typeof(ProjectileLoader).GetMethod(
+                    "OnSpawn",
+                    BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                    null,
+                    new[] { typeof(Projectile), typeof(IEntitySource) },
+                    null);
+                if (projOnSpawn != null && projOnSpawn.ReturnType == typeof(void))
+                {
+                    _mpProjOnSpawnHook = new Hook(
+                        projOnSpawn,
+                        (Action<Action<Projectile, IEntitySource>, Projectile, IEntitySource>)OnProjectileLoaderOnSpawn);
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"DrawOpt ProjectileLoader.OnSpawn MP guard skipped: {ex.Message}");
+            }
+
+            try
+            {
                 MethodInfo playInner = typeof(SoundPlayer).GetMethod(
                     "Play_Inner",
                     BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
@@ -838,13 +1143,97 @@ namespace UltraOptimizer.Systems
                 if (playInner != null)
                 {
                     _otherPlayerAudioHook = new Hook(playInner, (HookPlayInnerDelegate)OnOtherPlayerAudioPlayInner);
-                    Mod.Logger.Info("DrawOpt: multiplayer other-player attack FX & audio muting active.");
+                    Mod.Logger.Info("DrawOpt: multiplayer other-player attack FX, animation & audio muting active.");
                 }
             }
             catch (Exception ex)
             {
                 Mod.Logger.Warn($"DrawOpt SoundPlayer multiplayer audio guard skipped: {ex.Message}");
             }
+        }
+
+        private static bool IsRemoteOtherPlayer(Player player)
+        {
+            return OptimizerCache.HideOtherPlayerProjectiles &&
+                Main.netMode == NetmodeID.MultiplayerClient &&
+                player != null &&
+                player.whoAmI != Main.myPlayer &&
+                (uint)player.whoAmI < (uint)Main.maxPlayers;
+        }
+
+        private static void OnItemLoaderMeleeEffects(Action<Item, Player, Rectangle> orig, Item item, Player player, Rectangle hitbox)
+        {
+            if (IsRemoteOtherPlayer(player))
+                return;
+            orig(item, player, hitbox);
+        }
+
+        private static void OnItemLoaderUseStyle(Action<Item, Player, Rectangle> orig, Item item, Player player, Rectangle heldItemFrame)
+        {
+            if (IsRemoteOtherPlayer(player) && IsWeaponItem(item))
+            {
+                OptimizerCache.SuppressOtherPlayerAudioDepth++;
+                OptimizerCache.SuppressOtherPlayerProjFxDepth++;
+                try
+                {
+                    orig(item, player, heldItemFrame);
+                }
+                finally
+                {
+                    if (OptimizerCache.SuppressOtherPlayerProjFxDepth > 0)
+                        OptimizerCache.SuppressOtherPlayerProjFxDepth--;
+                    if (OptimizerCache.SuppressOtherPlayerAudioDepth > 0)
+                        OptimizerCache.SuppressOtherPlayerAudioDepth--;
+                }
+                return;
+            }
+            orig(item, player, heldItemFrame);
+        }
+
+        private static void OnItemLoaderHoldItem(Action<Item, Player> orig, Item item, Player player)
+        {
+            if (IsRemoteOtherPlayer(player) && IsWeaponItem(item))
+            {
+                OptimizerCache.SuppressOtherPlayerAudioDepth++;
+                OptimizerCache.SuppressOtherPlayerProjFxDepth++;
+                try
+                {
+                    orig(item, player);
+                }
+                finally
+                {
+                    if (OptimizerCache.SuppressOtherPlayerProjFxDepth > 0)
+                        OptimizerCache.SuppressOtherPlayerProjFxDepth--;
+                    if (OptimizerCache.SuppressOtherPlayerAudioDepth > 0)
+                        OptimizerCache.SuppressOtherPlayerAudioDepth--;
+                }
+                return;
+            }
+            orig(item, player);
+        }
+
+        private static void OnProjectileLoaderOnSpawn(Action<Projectile, IEntitySource> orig, Projectile projectile, IEntitySource source)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient &&
+                projectile != null &&
+                global::UltraOptimizer.Globals.OptimizerGlobalProjectile.IsHiddenOtherPlayerProjectile(projectile))
+            {
+                OptimizerCache.SuppressOtherPlayerAudioDepth++;
+                OptimizerCache.SuppressOtherPlayerProjFxDepth++;
+                try
+                {
+                    orig(projectile, source);
+                }
+                finally
+                {
+                    if (OptimizerCache.SuppressOtherPlayerProjFxDepth > 0)
+                        OptimizerCache.SuppressOtherPlayerProjFxDepth--;
+                    if (OptimizerCache.SuppressOtherPlayerAudioDepth > 0)
+                        OptimizerCache.SuppressOtherPlayerAudioDepth--;
+                }
+                return;
+            }
+            orig(projectile, source);
         }
 
         private static void OnProjectileAI(On_Projectile.orig_AI orig, Projectile self)
@@ -893,19 +1282,18 @@ namespace UltraOptimizer.Systems
 
         private static void OnPlayerItemCheck(On_Player.orig_ItemCheck orig, Player self)
         {
-            if (OptimizerCache.HideOtherPlayerProjectiles &&
-                Main.netMode == NetmodeID.MultiplayerClient &&
-                self != null &&
-                self.whoAmI != Main.myPlayer &&
-                (uint)self.whoAmI < (uint)Main.maxPlayers)
+            if (IsRemoteOtherPlayer(self))
             {
                 OptimizerCache.SuppressOtherPlayerAudioDepth++;
+                OptimizerCache.SuppressOtherPlayerProjFxDepth++;
                 try
                 {
                     orig(self);
                 }
                 finally
                 {
+                    if (OptimizerCache.SuppressOtherPlayerProjFxDepth > 0)
+                        OptimizerCache.SuppressOtherPlayerProjFxDepth--;
                     if (OptimizerCache.SuppressOtherPlayerAudioDepth > 0)
                         OptimizerCache.SuppressOtherPlayerAudioDepth--;
                 }
@@ -940,6 +1328,7 @@ namespace UltraOptimizer.Systems
 
             RestoreAllOverrides();
             global::UltraOptimizer.Globals.OptimizerGlobalProjectile.ResetDrawFrameCounters();
+            OptimizerCache.ActiveOwnWeaponDrawAlpha = 1f;
             OptimizerCache.SuppressOtherPlayerProjFxDepth = 0;
             OptimizerCache.SuppressOtherPlayerAudioDepth = 0;
             _lastBossState = false;
@@ -975,6 +1364,50 @@ namespace UltraOptimizer.Systems
                 On_Player.ItemCheck -= OnPlayerItemCheck;
                 _playerItemCheckAudioHookAttached = false;
             }
+
+            if (_heldItemDrawHookAttached)
+            {
+                On_PlayerDrawLayers.DrawPlayer_27_HeldItem -= OnDrawPlayerHeldItem;
+                _heldItemDrawHookAttached = false;
+            }
+
+            if (_mpMeleeEffectsHook != null)
+            {
+                try { _mpMeleeEffectsHook.Dispose(); } catch { }
+                _mpMeleeEffectsHook = null;
+            }
+            if (_mpUseStyleHook != null)
+            {
+                try { _mpUseStyleHook.Dispose(); } catch { }
+                _mpUseStyleHook = null;
+            }
+            if (_mpHoldItemHook != null)
+            {
+                try { _mpHoldItemHook.Dispose(); } catch { }
+                _mpHoldItemHook = null;
+            }
+            if (_mpProjOnSpawnHook != null)
+            {
+                try { _mpProjOnSpawnHook.Dispose(); } catch { }
+                _mpProjOnSpawnHook = null;
+            }
+            if (_entitySpriteDrawFloatHook != null)
+            {
+                try { _entitySpriteDrawFloatHook.Dispose(); } catch { }
+                _entitySpriteDrawFloatHook = null;
+            }
+            if (_entitySpriteDrawVecHook != null)
+            {
+                try { _entitySpriteDrawVecHook.Dispose(); } catch { }
+                _entitySpriteDrawVecHook = null;
+            }
+            if (_entitySpriteDrawDataHook != null)
+            {
+                try { _entitySpriteDrawDataHook.Dispose(); } catch { }
+                _entitySpriteDrawDataHook = null;
+            }
+            _ownWeaponEntityDrawAttachAttempted = false;
+            OptimizerCache.ActiveOwnWeaponDrawAlpha = 1f;
 
             if (_otherPlayerAudioHook != null)
             {

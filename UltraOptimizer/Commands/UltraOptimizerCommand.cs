@@ -15,7 +15,7 @@ namespace UltraOptimizer.Commands
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "uo";
-        public override string Usage => "/uo <help | profile | particles | swordfx | swingfx | weaponcap | bosscap | fargo | fargotrails | dust | bossdust | bg | shake | combattext | light | bright | bosslight | bosssound | antispiral | proj <0-3> | projboss | otherproj | status>";
+        public override string Usage => "/uo <help | profile | particles | swordfx | swingfx | weaponcap | bosscap | fargo | fargotrails | dust | bossdust | bg | shake | combattext | light | bright | bosslight | bosssound | antispiral | proj <0-3> | projboss | ownvis <0-100> | otherproj | status>";
         public override string Description => $"Quick runtime toggles and help for UltraOptimizer {GetVersionTag()}.";
 
         internal static string GetVersionTag()
@@ -23,7 +23,7 @@ namespace UltraOptimizer.Commands
             Mod mod = ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>();
             Version v = mod?.Version;
             if (v == null)
-                return "v5.0.4.6";
+                return "v5.0.4.7";
             bool isBeta = mod.DisplayName != null && mod.DisplayName.Contains("Beta", StringComparison.OrdinalIgnoreCase);
             return isBeta ? $"v{v} Beta" : $"v{v}";
         }
@@ -287,6 +287,40 @@ namespace UltraOptimizer.Commands
                             ? "[UltraOptimizer] Projectile filter now applies during boss fights only."
                             : "[UltraOptimizer] Projectile filter now applies at all times.",
                         AccentColor);
+                    break;
+                }
+
+                case "ownvis":
+                case "ownweapon":
+                case "myvis":
+                case "wpnvis":
+                {
+                    int nextVis;
+                    if (args.Length < 2)
+                    {
+                        nextVis = OptimizerCache.OwnWeaponVisibility switch
+                        {
+                            >= 100 => 50,
+                            >= 50 => 25,
+                            >= 25 => 0,
+                            _ => 100
+                        };
+                    }
+                    else
+                    {
+                        string raw = args[1].Trim().TrimEnd('%');
+                        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+                        {
+                            caller.Reply($"[UltraOptimizer] Invalid visibility. Use /{prefix} ownvis <0-100> (e.g. 100 = normal, 50 = half fade, 0 = hidden).", Color.OrangeRed);
+                            return;
+                        }
+                        nextVis = Math.Clamp(parsed, 0, 100);
+                    }
+
+                    OptimizerCache.OwnWeaponVisibility = nextVis;
+                    OptimizerCache.BumpConfigRevision();
+                    string visDesc = nextVis >= 100 ? "full normal visibility" : (nextVis == 0 ? "hidden" : $"{nextVis}% faded");
+                    caller.Reply($"[UltraOptimizer] Own Weapon Visibility set to {nextVis}% ({visDesc}; pets, hooks & revive auras stay visible).", AccentColor);
                     break;
                 }
 
@@ -700,7 +734,7 @@ namespace UltraOptimizer.Commands
                         ? (OptimizerCache.ShouldCooperateWithMobilePerf ? " | MPS=Coop" : " | MPS=Override")
                         : string.Empty;
                     caller.Reply(
-                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}/{OptimizerCache.DetectedRendererBackend} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | SwordFX={OptimizerCache.EffectiveOverhaulSwordFx}({OptimizerCache.OverhaulSwordFx}) | FPS~{OptimizerCache.MeasuredFps:0} | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | Proj={OptimizerCache.ProjectileVisibility} | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
+                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}/{OptimizerCache.DetectedRendererBackend} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | SwordFX={OptimizerCache.EffectiveOverhaulSwordFx}({OptimizerCache.OverhaulSwordFx}) | FPS~{OptimizerCache.MeasuredFps:0} | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | Proj={OptimizerCache.ProjectileVisibility} | OwnVis={OptimizerCache.OwnWeaponVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
                         AccentColor);
 
                     string mpsDetected = OptimizerCache.HasMobilePerfSuite ? "YES" : "NO";
@@ -797,7 +831,8 @@ namespace UltraOptimizer.Commands
             caller.Reply($"  /{prefix} antispiral [on|off] - Toggle Smooth Low-FPS Slowdown (seamless slowdown below 60 FPS, no mode ping-pong)", HelpLineColor);
             caller.Reply($"  /{prefix} proj <0-3> - Projectile Visibility (0=All, 1=Hostile & Own, 2=Hostile Only, 3=None)", HelpLineColor);
             caller.Reply($"  /{prefix} projboss - Toggle Apply Visibility Only in Bosses", HelpLineColor);
-            caller.Reply($"  /{prefix} otherproj [on|off] - Toggle Hide Other Players' Projectiles (always-on multiplayer filter)", HelpLineColor);
+            caller.Reply($"  /{prefix} ownvis [0-100] - Set your own weapon visibility percentage (100=normal, 0=hidden)", HelpLineColor);
+            caller.Reply($"  /{prefix} otherproj [on|off] - Toggle Hide Other Players' Weapons, Particles & Audio", HelpLineColor);
             caller.Reply($"  /{prefix} status - Show live FPS, profile, hardware GPU/CPU/renderer, stress stage, lighting, dust, MobilePerfSuite, HFS & conflict status", HelpLineColor);
             caller.Reply("  Tip: Chat commands apply live for this session; open Mod Config -> UltraOptimizer Settings to save permanently.", HintColor);
         }

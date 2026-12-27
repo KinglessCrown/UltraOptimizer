@@ -79,6 +79,9 @@ namespace UltraOptimizer.Systems
         private static Action _clearHellLavaBridge;
         private static Func<float> _getSignusBgIntensity;
 
+        // 9. Utilities.DrawBloomLineTelegraph lossless off-screen & zero-opacity cull
+        private static Action _clearBloomLineBridge;
+
         public override bool IsLoadingEnabled(Mod mod)
         {
             return !Main.dedServ && ModLoader.HasMod("InfernumMode");
@@ -104,6 +107,7 @@ namespace UltraOptimizer.Systems
             hooked += SetupAewAndScreenOverlaySkips(infMod, infAsm);
             hooked += SetupFluidSimLeakFix(infAsm);
             hooked += SetupHellLavaBugFix(infAsm);
+            hooked += SetupBloomLineTelegraphCull(infAsm);
 
             if (hooked > 0)
             {
@@ -898,6 +902,52 @@ namespace UltraOptimizer.Systems
         }
 
         // =====================================================================
+        // 9. Utilities.DrawBloomLineTelegraph lossless off-screen cull
+        // =====================================================================
+        private int SetupBloomLineTelegraphCull(Assembly infAsm)
+        {
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                Type utilType = infAsm.GetType("InfernumMode.Utilities");
+                Type drawInfoType = infAsm.GetType("InfernumMode.Common.Graphics.BloomLineDrawInfo");
+                if (utilType == null || drawInfoType == null || !drawInfoType.IsValueType)
+                    return 0;
+
+                MethodInfo drawMethod = utilType.GetMethod(
+                    "DrawBloomLineTelegraph",
+                    sFlags,
+                    null,
+                    new[] { typeof(Vector2), drawInfoType, typeof(bool), typeof(Vector2?) },
+                    null);
+                if (drawMethod == null || drawMethod.ReturnType != typeof(void))
+                    return 0;
+
+                Type bridgeType = typeof(BloomLineBridge<>).MakeGenericType(drawInfoType);
+                MethodInfo initM = bridgeType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo clearM = bridgeType.GetMethod("Clear", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo hookM = bridgeType.GetMethod("OnDrawBloomLineTelegraph", BindingFlags.Static | BindingFlags.Public);
+                if (initM == null || hookM == null || !(bool)initM.Invoke(null, null))
+                    return 0;
+
+                if (clearM != null)
+                    _clearBloomLineBridge = (Action)Delegate.CreateDelegate(typeof(Action), clearM);
+
+                Type origDel = typeof(Action<,,,>).MakeGenericType(typeof(Vector2), drawInfoType, typeof(bool), typeof(Vector2?));
+                Type hookDel = typeof(Action<,,,,>).MakeGenericType(origDel, typeof(Vector2), drawInfoType, typeof(bool), typeof(Vector2?));
+                MonoModHooks.Add(drawMethod, Delegate.CreateDelegate(hookDel, hookM));
+                return 1;
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt DrawBloomLineTelegraph cull skipped: {ex.Message}");
+                try { _clearBloomLineBridge?.Invoke(); } catch { }
+                _clearBloomLineBridge = null;
+                return 0;
+            }
+        }
+
+        // =====================================================================
         // Lifecycle & Cleanup
         // =====================================================================
         public override void OnWorldUnload()
@@ -922,6 +972,8 @@ namespace UltraOptimizer.Systems
             _clearDrawerBridge = null;
             _clearHellLavaBridge?.Invoke();
             _clearHellLavaBridge = null;
+            _clearBloomLineBridge?.Invoke();
+            _clearBloomLineBridge = null;
 
             _waterSceneInstance = null;
             _waterSceneType = null;
@@ -1145,6 +1197,88 @@ namespace UltraOptimizer.Systems
                 }
 
                 orig(self, gt);
+            }
+        }
+
+        private static class BloomLineBridge<TDrawInfo>
+            where TDrawInfo : struct
+        {
+            private static Func<TDrawInfo, float> _getOpacity;
+            private static Func<TDrawInfo, Vector2> _getScale;
+
+            public static bool Initialize()
+            {
+                try
+                {
+                    const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                    Type t = typeof(TDrawInfo);
+                    FieldInfo opacityField = t.GetField("Opacity", iFlags);
+                    FieldInfo scaleField = t.GetField("Scale", iFlags);
+                    if (opacityField == null || opacityField.FieldType != typeof(float) ||
+                        scaleField == null || scaleField.FieldType != typeof(Vector2))
+                    {
+                        return false;
+                    }
+
+                    ParameterExpression p = Expression.Parameter(t, "info");
+                    _getOpacity = Expression.Lambda<Func<TDrawInfo, float>>(Expression.Field(p, opacityField), p)
+                        .Compile(OptimizerCache.PreferInterpretedExpressions);
+                    _getScale = Expression.Lambda<Func<TDrawInfo, Vector2>>(Expression.Field(p, scaleField), p)
+                        .Compile(OptimizerCache.PreferInterpretedExpressions);
+                    return true;
+                }
+                catch
+                {
+                    Clear();
+                    return false;
+                }
+            }
+
+            public static void Clear()
+            {
+                _getOpacity = null;
+                _getScale = null;
+            }
+
+            public static void OnDrawBloomLineTelegraph(
+                Action<Vector2, TDrawInfo, bool, Vector2?> orig,
+                Vector2 drawPosition,
+                TDrawInfo drawInfo,
+                bool resetSpritebatch,
+                Vector2? resolution)
+            {
+                if (OptimizerCache.ConfigLoaded && !Main.gameMenu && _getOpacity != null && _getScale != null)
+                {
+                    float opacity = _getOpacity(drawInfo);
+                    if (opacity <= 0.005f)
+                        return;
+
+                    Vector2 scale = _getScale(drawInfo);
+                    if (Math.Abs(scale.X) <= 0.5f || Math.Abs(scale.Y) <= 0.5f)
+                        return;
+
+                    // Zoom-aware screen-space quad visibility check (100% lossless: skips off-screen
+                    // EnterShaderRegion/ExitShaderRegion SpriteBatch flushes from off-screen Probes/bosses).
+                    float zoomX = Main.GameViewMatrix.Zoom.X;
+                    float zoomY = Main.GameViewMatrix.Zoom.Y;
+                    if (zoomX < 0.25f) zoomX = 0.25f;
+                    if (zoomY < 0.25f) zoomY = 0.25f;
+
+                    float halfW = Main.screenWidth * 0.5f;
+                    float halfH = Main.screenHeight * 0.5f;
+                    float visHalfW = halfW / zoomX;
+                    float visHalfH = halfH / zoomY;
+                    float padX = Math.Abs(scale.X) * 0.55f + 180f;
+                    float padY = Math.Abs(scale.Y) * 0.55f + 180f;
+
+                    if (Math.Abs(drawPosition.X - halfW) > visHalfW + padX ||
+                        Math.Abs(drawPosition.Y - halfH) > visHalfH + padY)
+                    {
+                        return;
+                    }
+                }
+
+                orig(drawPosition, drawInfo, resetSpritebatch, resolution);
             }
         }
     }

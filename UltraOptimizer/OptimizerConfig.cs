@@ -271,6 +271,13 @@ namespace UltraOptimizer
         [DefaultValue(false)]
         public bool HideOtherPlayerProjectiles { get; set; } = false;
 
+        [DefaultValue(100)]
+        [Range(0, 100)]
+        [Increment(5)]
+        [Slider]
+        [SliderColor(120, 225, 255, 255)]
+        public int OwnWeaponVisibility { get; set; } = 100;
+
         [DefaultValue(true)]
         public bool DisableScreenshake { get; set; } = true;
 

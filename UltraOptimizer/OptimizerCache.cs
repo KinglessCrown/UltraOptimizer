@@ -162,6 +162,8 @@ namespace UltraOptimizer
         public static ProjectileVisibilityMode ProjectileVisibility = ProjectileVisibilityMode.All;
         public static bool ProjectileFilterBossOnly = true;
         public static bool HideOtherPlayerProjectiles = false;
+        public static int OwnWeaponVisibility = 100;
+        public static float ActiveOwnWeaponDrawAlpha = 1f;
         public static bool DisableScreenshake = true;
         public static LightingOverrideMode LightingOverride = LightingOverrideMode.Auto;
         public static float LightingBrightness = 1f;
@@ -623,8 +625,9 @@ namespace UltraOptimizer
         }
 
         /// <summary>
-        /// Distant non-beam hostile boss projectile clutter cap (separate from WeaponProjectileFxCap),
-        /// connected directly to DeviceProfile + Adaptive FPS. Always Off in Auto on Flagship/PC &amp; Vanilla Backend.
+        /// Distant non-beam hostile boss projectile clutter cap (separate from WeaponProjectileFxCap).
+        /// Always Off in Auto so on-screen boss projectiles are NEVER made invisible (off-screen boss
+        /// projectiles are culled strictly outside the viewport instead). Manual overrides (Light..Minimal) still work.
         /// </summary>
         public static ProjDensityCapMode EffectiveBossProjectileFxCap
         {
@@ -633,15 +636,7 @@ namespace UltraOptimizer
                 if (BossProjectileFxCap != ProjDensityCapMode.Auto)
                     return BossProjectileFxCap;
 
-                DeviceProfileMode eff = EffectiveProfile;
-                if (eff == DeviceProfileMode.VanillaBackend ||
-                    eff == DeviceProfileMode.FlagshipOrPC ||
-                    (eff == DeviceProfileMode.VanillaBossBoost && !AnyBossAlive))
-                {
-                    return ProjDensityCapMode.Off;
-                }
-
-                return MapAdaptiveLevelToCapMode(EffectiveProfileQualityTier);
+                return ProjDensityCapMode.Off;
             }
         }
 
@@ -1034,6 +1029,7 @@ namespace UltraOptimizer
         public static int LightMinTileX, LightMaxTileX, LightMinTileY, LightMaxTileY;
 
         public static bool ActiveNpcCull;
+        public static bool ActiveWormSegmentCull;
         public static bool ActiveItemCull;
         public static bool ActiveFriendlyProjCull;
         public static bool ActiveHostileProjCull;
@@ -1471,16 +1467,22 @@ namespace UltraOptimizer
                 return RendererBackendKind.Metal;
 
             string driverEnv = string.Empty;
+            string gles3Env = string.Empty;
+            string mojoProfileEnv = string.Empty;
             try
             {
                 driverEnv = (Environment.GetEnvironmentVariable("FNA3D_FORCE_DRIVER")
                     ?? Environment.GetEnvironmentVariable("TML_FNA3D_DRIVER")
                     ?? Environment.GetEnvironmentVariable("TML_RENDERER")
                     ?? string.Empty).Trim();
+                gles3Env = (Environment.GetEnvironmentVariable("FNA3D_OPENGL_FORCE_ES3") ?? string.Empty).Trim();
+                mojoProfileEnv = (Environment.GetEnvironmentVariable("FNA3D_MOJOSHADER_PROFILE") ?? string.Empty).Trim();
             }
             catch { }
 
-            string probe = string.IsNullOrEmpty(driverEnv) ? (hwCorpus ?? string.Empty) : $"{driverEnv} | {hwCorpus}";
+            string probe = $"{driverEnv} | {mojoProfileEnv} | {hwCorpus ?? string.Empty}";
+            if (gles3Env == "1" || gles3Env.Equals("true", StringComparison.OrdinalIgnoreCase))
+                probe = $"GLES | {probe}";
             if (probe.Contains("SwiftShader", StringComparison.OrdinalIgnoreCase) ||
                 probe.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase) ||
                 probe.Contains("lavapipe", StringComparison.OrdinalIgnoreCase))
@@ -2221,6 +2223,7 @@ namespace UltraOptimizer
             ProjectileVisibility = cfg.ProjectileVisibility;
             ProjectileFilterBossOnly = cfg.ProjectileFilterBossOnly;
             HideOtherPlayerProjectiles = cfg.HideOtherPlayerProjectiles;
+            OwnWeaponVisibility = Math.Clamp(cfg.OwnWeaponVisibility, 0, 100);
             DisableScreenshake = cfg.DisableScreenshake;
             LightingOverride = cfg.LightingOverride;
             LightingBrightness = float.IsFinite(cfg.LightingBrightness) ? Math.Clamp(cfg.LightingBrightness, 1f, 1.06f) : 1f;
@@ -2293,6 +2296,7 @@ namespace UltraOptimizer
         public static void RefreshHotCullFlags()
         {
             bool hostileReady = HostileProjMaxX > HostileProjMinX;
+            bool npcReady = NpcMaxX > NpcMinX;
             if (_hotCullValid &&
                 _lastHotCullLoaded == ConfigLoaded &&
                 _lastHotCullRev == ConfigRevision &&
@@ -2312,9 +2316,10 @@ namespace UltraOptimizer
 
             bool allowCull = ConfigLoaded && !IsCalmFlagshipOrPC && !ShouldYieldMobilePerfVisuals;
             ActiveNpcCull = allowCull && CullOffscreenNPCs;
+            ActiveWormSegmentCull = ConfigLoaded && !IsCalmFlagshipOrPC && CullOffscreenNPCs && npcReady;
             ActiveItemCull = allowCull && !ShouldYieldMobilePerfItemDraw && CullOffscreenItems;
             ActiveFriendlyProjCull = allowCull && CullOffscreenProjectiles;
-            ActiveHostileProjCull = allowCull && CullFarOffscreenHostileProjectiles && hostileReady;
+            ActiveHostileProjCull = ConfigLoaded && !IsCalmFlagshipOrPC && CullFarOffscreenHostileProjectiles && hostileReady;
             ActiveOverhaulSwordFx = ConfigLoaded ? EffectiveOverhaulSwordFx : OverhaulSwordFxMode.Vanilla;
 
             ProjDensityCapMode weaponCap = ConfigLoaded ? EffectiveWeaponProjectileFxCap : ProjDensityCapMode.Off;
@@ -2564,6 +2569,8 @@ namespace UltraOptimizer
             ProjectileVisibility = ProjectileVisibilityMode.All;
             ProjectileFilterBossOnly = true;
             HideOtherPlayerProjectiles = false;
+            OwnWeaponVisibility = 100;
+            ActiveOwnWeaponDrawAlpha = 1f;
             DisableScreenshake = true;
             LightingOverride = LightingOverrideMode.Auto;
             LightingBrightness = 1f;
@@ -2613,6 +2620,7 @@ namespace UltraOptimizer
             _boundsValid = false;
             _hotCullValid = false;
             ActiveNpcCull = false;
+            ActiveWormSegmentCull = false;
             ActiveItemCull = false;
             ActiveFriendlyProjCull = false;
             ActiveHostileProjCull = false;

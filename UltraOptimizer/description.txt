@@ -1,7 +1,25 @@
-UltraOptimizer v5.0.4.6 - Hardware-Aware GPU/CPU/Renderer & Combat FPS Update
+UltraOptimizer v5.0.4.7 - Weapon Visibility, Multiplayer Fix & Off-Screen Boss Update
 Client-side FPS, frame-pacing, and boss optimizer for Android, iOS, and PC.
 
 Features:
+- Own Weapon Visibility, Complete MP Weapon Blocking & Off-Screen Boss Culling (v5.0.4.7):
+  - Own Weapon Visibility Slider (0-100%, live, /uo ownvis): smoothly fades or
+    hides your own vanilla & modded weapon projectiles and held weapons (0%
+    overhead at 100%; pets, hooks, kites, and revive auras stay visible).
+  - Complete Multiplayer Weapon Blocking (/uo otherproj): closes remaining modded
+    weapon audio, swing animation, held-weapon draw, and Calamity/Luminance
+    particle leaks via ItemCheck FX depth, MeleeEffects/UseStyle/HoldItem,
+    ProjectileLoader.OnSpawn, and PlayerDrawLayers.DrawPlayer_27_HeldItem.
+  - Visible On-Screen Bosses + Strictly Off-Screen Worm & Projectile Culling:
+    BossProjectileFxCap Auto stays Off so on-screen boss projectiles are never
+    hidden, while off-screen boss projectiles and off-screen worm boss body/tail
+    segments skip rendering cleanly (heads, hands, and all on-screen attacks
+    stay 100% visible).
+  - Data-Driven Boss Rush Optimizations (from live Adreno 810 Boss Rush audit):
+    Calamity HolyBurnOrb/HolyLight off-screen trail cull & empty-screen FBO skip,
+    CalamityDrawParameterNPC.ShouldDrawMiracleBlight zero-alloc rewrite + worm
+    body RT skip, GLES3/Mali TileTextureBlendingQuality sync, Infernum
+    DrawBloomLineTelegraph off-screen cull, and explicit GLES3 backend detection.
 - GPU, CPU & Graphics Renderer-Aware Auto Profiling (v5.0.4.6):
   - Classifies GPU family (Mali/PowerVR/Adreno/Apple/Desktop/Software), CPU
     tier (Low/Mid/High), and renderer backend (Vulkan/GLES/ANGLE/Metal/OpenGL/D3D)
@@ -50,14 +68,14 @@ Features:
   - Full coverage for Infernum Mode, CalamityHunt, CatalystMod, StarlightRiver,
     CalamityFables, Lunar Veil (Stellamod), The Stars Above, tsorcRevamp,
     RagnarokMod, Split, CalamityEntropy, Mod of Redemption, Spirit Reforged,
-    Fargo's Souls v2.0 & Mutant, Daybreak v3, Calamity v2.2.2, Wrath of the
+    Fargo's Souls v2.0 & Mutant, Daybreak v3, Calamity v2.2.2-v2.2.4, Wrath of the
     Gods v1.2.24, Calamity Overhaul, WoTM, VFX+, & InnoVault.
 - tML Pocket Launcher 0.2.1.50+ Zero-Overlap Cooperation & Smooth Low-FPS
   Slowdown (/uo antispiral), 5-Stage Adaptive FPS, & Separate Weapon/Boss FX.
-- Clean Config: 38 settings across 3 sub-pages (4 reload-required).
+- Clean Config: 42 settings across 3 sub-pages (4 reload-required).
 
 Quick Commands:
-  /uo help  |  /uo status  |  /uo profile <mode>  |  /uo particles <mode>
+  /uo help  |  /uo status  |  /uo profile <mode>  |  /uo ownvis <0-100>
   /uo otherproj  |  /uo antispiral  |  /uo fargo  |  /uo swingfx  |  /uo bosscap
 
 Safe Companions:

@@ -6,6 +6,7 @@ using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Terraria;
+using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Config;
 
@@ -83,7 +84,34 @@ namespace UltraOptimizer.Systems
                         Type killerType = typeof(SafeLuminanceParticleKiller<>).MakeGenericType(elemType);
                         _luminanceKiller = (ILuminanceParticleKiller)Activator.CreateInstance(killerType, activeField);
 
-                        Mod.Logger.Info("LuminanceOpt: bound ParticleManager.ActiveParticles (safeKill=true; uses Luminance native oldest-first cap).");
+                        bool spawnGuardOk = false;
+                        try
+                        {
+                            MethodInfo spawnMethod = particleType.GetMethod(
+                                "Spawn",
+                                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                                null,
+                                Type.EmptyTypes,
+                                null);
+                            if (spawnMethod != null && spawnMethod.ReturnType == particleType)
+                            {
+                                Type bridgeType = typeof(LuminanceParticleSpawnBridge<>).MakeGenericType(particleType);
+                                MethodInfo hookMethod = bridgeType.GetMethod("OnSpawn", BindingFlags.Static | BindingFlags.Public);
+                                if (hookMethod != null)
+                                {
+                                    Type origDel = typeof(Func<,>).MakeGenericType(particleType, particleType);
+                                    Type hookDel = typeof(Func<,,>).MakeGenericType(origDel, particleType, particleType);
+                                    MonoModHooks.Add(spawnMethod, Delegate.CreateDelegate(hookDel, hookMethod));
+                                    spawnGuardOk = true;
+                                }
+                            }
+                        }
+                        catch (Exception spawnEx)
+                        {
+                            Mod.Logger.Warn($"LuminanceOpt Particle.Spawn MP guard skipped: {spawnEx.Message}");
+                        }
+
+                        Mod.Logger.Info($"LuminanceOpt: bound ParticleManager.ActiveParticles (safeKill=true, mpSpawnGuard={spawnGuardOk}).");
                     }
                 }
             }
@@ -796,6 +824,22 @@ namespace UltraOptimizer.Systems
                 ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminanceOpt trimmer faulted: {ex.Message}");
                 return 0;
             }
+        }
+    }
+
+    internal static class LuminanceParticleSpawnBridge<TParticle>
+        where TParticle : class
+    {
+        public static TParticle OnSpawn(Func<TParticle, TParticle> orig, TParticle self)
+        {
+            if (OptimizerCache.SuppressOtherPlayerProjFxDepth > 0 &&
+                OptimizerCache.HideOtherPlayerProjectiles &&
+                Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return self;
+            }
+
+            return orig(self);
         }
     }
 }

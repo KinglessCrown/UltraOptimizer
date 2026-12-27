@@ -193,6 +193,9 @@ namespace UltraOptimizer.Globals
             _projCountGen = 1u;
             _lastCountScanTick = uint.MaxValue;
             _lastCountScanMask = -1;
+            _fadedOwnProjIndex = -1;
+            _fadedOwnProjOrigAlpha = 0;
+            OptimizerCache.ActiveOwnWeaponDrawAlpha = 1f;
         }
 
         private static bool IsFriendlyOffscreenCulled(Projectile projectile)
@@ -255,6 +258,8 @@ namespace UltraOptimizer.Globals
 
         public static void BeginProjectileDrawFrame()
         {
+            RestoreOwnWeaponDrawState(null);
+
             if (_projDrawFrameByType.Length == 0)
                 return;
 
@@ -382,6 +387,7 @@ namespace UltraOptimizer.Globals
             _projCountGen = 1u;
             _lastCountScanTick = uint.MaxValue;
             _lastCountScanMask = -1;
+            RestoreOwnWeaponDrawState(null);
         }
 
         public static bool WasDrawSkippedThisFrame(int whoAmI)
@@ -477,6 +483,47 @@ namespace UltraOptimizer.Globals
             return eligible;
         }
 
+        private static int _fadedOwnProjIndex = -1;
+        private static int _fadedOwnProjOrigAlpha;
+
+        internal static bool IsOwnWeaponProjectile(Projectile projectile)
+        {
+            if (projectile == null || projectile.hostile || projectile.bobber)
+                return false;
+
+            if (projectile.owner != Main.myPlayer)
+                return false;
+
+            int type = projectile.type;
+            if ((uint)type < (uint)Main.projPet.Length && Main.projPet[type])
+                return false;
+
+            int ai = projectile.aiStyle;
+            if (ai == 7 || ai == 156 || ai == 165) // grappling hook, golf ball, kite
+                return false;
+
+            return _reviveAuraType == -1 || type != _reviveAuraType;
+        }
+
+        internal static void RestoreOwnWeaponDrawState(Projectile projectile)
+        {
+            if (_fadedOwnProjIndex >= 0)
+            {
+                if (projectile != null && projectile.whoAmI == _fadedOwnProjIndex)
+                {
+                    projectile.alpha = _fadedOwnProjOrigAlpha;
+                }
+                else if ((uint)_fadedOwnProjIndex < (uint)Main.maxProjectiles)
+                {
+                    Projectile prev = Main.projectile[_fadedOwnProjIndex];
+                    if (prev != null)
+                        prev.alpha = _fadedOwnProjOrigAlpha;
+                }
+                _fadedOwnProjIndex = -1;
+            }
+            OptimizerCache.ActiveOwnWeaponDrawAlpha = 1f;
+        }
+
         internal static bool IsHiddenOtherPlayerProjectile(Projectile projectile)
         {
             if (!OptimizerCache.HideOtherPlayerProjectiles || projectile.hostile || projectile.bobber)
@@ -523,16 +570,21 @@ namespace UltraOptimizer.Globals
         {
             int friendlyCap = OptimizerCache.ActiveFriendlyProjDensityCap;
             int hostileCap = OptimizerCache.ActiveHostileProjDensityCap;
+            int ownVis = OptimizerCache.OwnWeaponVisibility;
             bool hideOtherVis = OptimizerCache.HideOtherPlayerProjectiles && !OptimizerCache.ShouldYieldMobilePerfOtherPlayerProjVisuals;
             if (!OptimizerCache.ActiveFriendlyProjCull &&
                 !OptimizerCache.ActiveHostileProjCull &&
                 !hideOtherVis &&
+                ownVis >= 100 &&
                 friendlyCap == 0 &&
                 hostileCap == 0 &&
                 OptimizerCache.ProjectileVisibility == ProjectileVisibilityMode.All)
             {
                 return true;
             }
+
+            if (ownVis == 0 && IsOwnWeaponProjectile(projectile))
+                return MarkDrawSkipped(projectile);
 
             if ((hideOtherVis && IsHiddenOtherPlayerProjectile(projectile)) || IsVisibilityFilterSkipped(projectile))
                 return MarkDrawSkipped(projectile);
@@ -590,14 +642,16 @@ namespace UltraOptimizer.Globals
 
         public override bool PreDraw(Projectile projectile, ref Color lightColor)
         {
-            // Zero-work fast exit when culling, density cap, trail trim, and visibility filters are all inactive
+            // Zero-work fast exit when culling, density cap, trail trim, own visibility, and filters are all inactive
             int friendlyCap = OptimizerCache.ActiveFriendlyProjDensityCap;
             int hostileCap = OptimizerCache.ActiveHostileProjDensityCap;
             int trailKeepLen = OptimizerCache.ActiveWeaponTrailKeepLen;
+            int ownVis = OptimizerCache.OwnWeaponVisibility;
             bool hideOtherVis = OptimizerCache.HideOtherPlayerProjectiles && !OptimizerCache.ShouldYieldMobilePerfOtherPlayerProjVisuals;
             if (!OptimizerCache.ActiveFriendlyProjCull &&
                 !OptimizerCache.ActiveHostileProjCull &&
                 !hideOtherVis &&
+                ownVis >= 100 &&
                 friendlyCap == 0 &&
                 hostileCap == 0 &&
                 trailKeepLen == 0 &&
@@ -610,6 +664,9 @@ namespace UltraOptimizer.Globals
             if (WasDrawSkippedThisFrame(projectile.whoAmI))
                 return false;
 
+            if (ownVis == 0 && IsOwnWeaponProjectile(projectile))
+                return MarkDrawSkipped(projectile);
+
             // 0. Dedicated multiplayer toggle: hide other players' projectiles (yields visual hide to MobilePerfSuite mpHideAtk when active)
             if (hideOtherVis && IsHiddenOtherPlayerProjectile(projectile))
                 return MarkDrawSkipped(projectile);
@@ -620,7 +677,7 @@ namespace UltraOptimizer.Globals
                 if (OptimizerCache.ActiveFriendlyProjCull && IsFriendlyOffscreenCulled(projectile))
                     return MarkDrawSkipped(projectile);
             }
-            // 1a. Safe far-offscreen hostile projectile draw cull (+320px buffer outside visible screen)
+            // 1a. Strictly off-screen hostile projectile draw cull (outside visible viewport; never hides on-screen attacks)
             else if (OptimizerCache.ActiveHostileProjCull &&
                 IsHostileFarOffscreen(projectile) &&
                 IsHostileTypeFarCullable(projectile))
@@ -633,8 +690,6 @@ namespace UltraOptimizer.Globals
                 return MarkDrawSkipped(projectile);
 
             // 3. Separate flicker-free Weapon & Boss per-type density caps + total friendly budget.
-            //    Uses stable slot ranking (zero 30Hz strobing/transparency) and only engages in Auto
-            //    when FPS drops toward the user's AdaptiveFpsThreshold.
             if (!Main.gameMenu && (_reviveAuraType == -1 || projectile.type != _reviveAuraType))
             {
                 int type = projectile.type;
@@ -678,8 +733,7 @@ namespace UltraOptimizer.Globals
                             _totalFriendlyDrawnThisFrame++;
                         }
 
-                        // 4. Universal weapon trail / afterimage tail trimming (only runs when UniversalWeaponFx != Off;
-                        //    keeps full trails at healthy FPS in Auto; protects spatial-geometry beam/arc oldPos arrays).
+                        // 4. Universal weapon trail / afterimage tail trimming
                         if (trailKeepLen > 0 && !IsTrailTrimExempt(projectile))
                         {
                             int[] trailModes = ProjectileID.Sets.TrailingMode;
@@ -719,8 +773,6 @@ namespace UltraOptimizer.Globals
                         bool nearPlayer = lp != null && lp.active &&
                             Vector2.DistanceSquared(projectile.Center, lp.Center) <= HostileDensityNearProtectSq;
 
-                        // Close hazards <= 320px are 100% exempt from skipping while still counting toward drawnForType
-                        // so total hostile draws on screen stay tightly bounded during dense boss bursts.
                         if (!nearPlayer)
                         {
                             int totalOfType = _projCountTickByType[type] == _projCountGen ? _projHostileTotalByType[type] : 0;
@@ -734,6 +786,18 @@ namespace UltraOptimizer.Globals
                         _projDrawnHostileByType[type] = drawnForType + 1;
                     }
                 }
+            }
+
+            // 5. Player's Own Weapon Visibility slider (1..99% smooth fade across vanilla + modded weapons)
+            if (ownVis > 0 && ownVis < 100 && IsOwnWeaponProjectile(projectile))
+            {
+                float scale = ownVis * 0.01f;
+                lightColor *= scale;
+                RestoreOwnWeaponDrawState(null);
+                _fadedOwnProjIndex = projectile.whoAmI;
+                _fadedOwnProjOrigAlpha = projectile.alpha;
+                projectile.alpha = Math.Clamp(255 - (int)((255 - _fadedOwnProjOrigAlpha) * scale), 0, 255);
+                OptimizerCache.ActiveOwnWeaponDrawAlpha = scale;
             }
 
             return true;

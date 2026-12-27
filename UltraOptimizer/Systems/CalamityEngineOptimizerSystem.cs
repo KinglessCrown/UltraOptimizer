@@ -7,6 +7,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Content;
 using Terraria;
+using Terraria.ID;
 using Terraria.ModLoader;
 
 namespace UltraOptimizer.Systems
@@ -101,6 +102,19 @@ namespace UltraOptimizer.Systems
         private static Action<object, int> _setBaseSetSpawnRate;
         private static Func<object, int> _getBaseSetLifetime;
 
+        // 15. HolyBurnOrbDrawer / HolyBurnOrb / HolyLight trail cull & empty-screen FBO skip
+        private static Func<object, List<Projectile>> _getHolyBurnOrbs;
+        private static Func<object, List<Projectile>> _getHolyLights;
+        private static int _lastHolyOrbSwarmCount;
+
+        // 16. CalamityDrawParameterNPC.ShouldDrawMiracleBlight zero-alloc + worm body RT skip
+        private static Func<NPC, bool> _hasMiracleBlight;
+        private static Action _clearMiracleBlightChecker;
+        private static HashSet<int> _miracleBlightExcludedSet;
+
+        // 17. GeneralParticleHandler.SpawnParticle MP other-player FX suppression bridge
+        private static Action _clearSpawnParticleBridge;
+
         public override bool IsLoadingEnabled(Mod mod)
         {
             return !Main.dedServ && ModLoader.HasMod("CalamityMod");
@@ -126,12 +140,16 @@ namespace UltraOptimizer.Systems
             int mathHooks = SetupCalamityCalculationOptimizations(calAsm);
             int biomeSkyHooks = SetupDecorativeBiomeSkyGuards(calAsm);
             int particleSetHooks = SetupBaseParticleSetOptimization(calAsm);
+            int holyOrbHooks = SetupHolyBurnOrbOptimization(calAsm);
+            bool miracleBlightOk = SetupMiracleBlightZeroAlloc(calAsm);
+            bool mpParticleGuardOk = SetupMpParticleSuppressGuard(calAsm);
 
             if (pixHooks > 0 || lavaOk || rendererHooks > 0 || sunkenHooks > 0 ||
-                deathAshHooks > 0 || ropeOk || dogLinqOk || mathHooks > 0 || biomeSkyHooks > 0 || particleSetHooks > 0)
+                deathAshHooks > 0 || ropeOk || dogLinqOk || mathHooks > 0 || biomeSkyHooks > 0 ||
+                particleSetHooks > 0 || holyOrbHooks > 0 || miracleBlightOk || mpParticleGuardOk)
             {
                 Mod.Logger.Info(
-                    $"CalamityEngineOpt: active (pixelation={pixHooks}, lavaRtCache={lavaOk}, renderer={rendererHooks}, sunkenBgRt={sunkenHooks}, deathAsh={deathAshHooks}, ropeSkip={ropeOk}, dogZeroLinq={dogLinqOk}, mathCalc={mathHooks}, biomeSky={biomeSkyHooks}, wormSmoke={particleSetHooks}).");
+                    $"CalamityEngineOpt: active (pixelation={pixHooks}, lavaRtCache={lavaOk}, renderer={rendererHooks}, sunkenBgRt={sunkenHooks}, deathAsh={deathAshHooks}, ropeSkip={ropeOk}, dogZeroLinq={dogLinqOk}, mathCalc={mathHooks}, biomeSky={biomeSkyHooks}, wormSmoke={particleSetHooks}, holyOrbs={holyOrbHooks}, miracleBlight={miracleBlightOk}, mpParticleGuard={mpParticleGuardOk}).");
             }
         }
 
@@ -1429,6 +1447,330 @@ namespace UltraOptimizer.Systems
         }
 
         // =====================================================================
+        // 15. HolyBurnOrbDrawer / HolyBurnOrb / HolyLight Trail Optimization
+        // =====================================================================
+        private int SetupHolyBurnOrbOptimization(Assembly calAsm)
+        {
+            int hooked = 0;
+            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+            try
+            {
+                Type drawerType = calAsm.GetType("CalamityMod.Projectiles.Boss.HolyBurnOrbDrawer");
+                if (drawerType != null)
+                {
+                    FieldInfo orbsField = drawerType.GetField("HolyBurnOrbs", iFlags);
+                    FieldInfo lightsField = drawerType.GetField("HolyLights", iFlags);
+                    MethodInfo drawTrails = drawerType.GetMethod("DrawOrbTrails", iFlags, null, Type.EmptyTypes, null);
+
+                    if (orbsField != null && orbsField.FieldType == typeof(List<Projectile>) &&
+                        lightsField != null && lightsField.FieldType == typeof(List<Projectile>) &&
+                        drawTrails != null && drawTrails.ReturnType == typeof(void))
+                    {
+                        ParameterExpression inst = Expression.Parameter(typeof(object), "d");
+                        UnaryExpression cast = Expression.Convert(inst, drawerType);
+                        _getHolyBurnOrbs = Expression.Lambda<Func<object, List<Projectile>>>(
+                            Expression.Field(cast, orbsField), inst).Compile(OptimizerCache.PreferInterpretedExpressions);
+                        _getHolyLights = Expression.Lambda<Func<object, List<Projectile>>>(
+                            Expression.Field(cast, lightsField), inst).Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                        MonoModHooks.Add(drawTrails, (Action<Action<object>, object>)OnDrawHolyOrbTrails);
+                        hooked++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"CalamityEngineOpt HolyBurnOrbDrawer skipped: {ex.Message}");
+            }
+
+            try
+            {
+                Type orbType = calAsm.GetType("CalamityMod.Projectiles.Boss.HolyBurnOrb");
+                MethodInfo orbTrail = orbType?.GetMethod("DrawTrail", iFlags, null, Type.EmptyTypes, null);
+                if (orbTrail != null && orbTrail.ReturnType == typeof(void))
+                {
+                    MonoModHooks.Add(orbTrail, (Action<Action<object>, object>)OnDrawSingleHolyOrbTrail);
+                    hooked++;
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"CalamityEngineOpt HolyBurnOrb.DrawTrail skipped: {ex.Message}");
+            }
+
+            try
+            {
+                Type lightType = calAsm.GetType("CalamityMod.Projectiles.Boss.HolyLight");
+                MethodInfo lightTrail = lightType?.GetMethod("DrawTrail", iFlags, null, Type.EmptyTypes, null);
+                if (lightTrail != null && lightTrail.ReturnType == typeof(void))
+                {
+                    MonoModHooks.Add(lightTrail, (Action<Action<object>, object>)OnDrawSingleHolyOrbTrail);
+                    hooked++;
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"CalamityEngineOpt HolyLight.DrawTrail skipped: {ex.Message}");
+            }
+
+            return hooked;
+        }
+
+        private static bool IsHolyOrbOnScreen(Projectile p)
+        {
+            if (p == null || !p.active)
+                return false;
+
+            if (OptimizerCache.HostileProjMaxX <= OptimizerCache.HostileProjMinX)
+                return true;
+
+            float cx = p.position.X + p.width * 0.5f;
+            float cy = p.position.Y + p.height * 0.5f;
+            return cx >= OptimizerCache.HostileProjMinX &&
+                   cx <= OptimizerCache.HostileProjMaxX &&
+                   cy >= OptimizerCache.HostileProjMinY &&
+                   cy <= OptimizerCache.HostileProjMaxY;
+        }
+
+        private static void OnDrawHolyOrbTrails(Action<object> orig, object self)
+        {
+            if (self != null && OptimizerCache.ConfigLoaded && !Main.gameMenu &&
+                _getHolyBurnOrbs != null && _getHolyLights != null)
+            {
+                List<Projectile> orbs = _getHolyBurnOrbs(self);
+                List<Projectile> lights = _getHolyLights(self);
+                int total = (orbs != null ? orbs.Count : 0) + (lights != null ? lights.Count : 0);
+                _lastHolyOrbSwarmCount = total;
+
+                if (total == 0)
+                    return;
+
+                if (!OptimizerCache.PreserveVanillaVisuals &&
+                    !OptimizerCache.IsCalmFlagshipOrPC &&
+                    OptimizerCache.EffectiveProjectileAfterimages == TrailAfterimageMode.Off)
+                {
+                    return;
+                }
+
+                // Lossless skip: if zero orbs or lights are anywhere near the visible viewport,
+                // skip the entire half-res TrailPixelationLease FBO switch, clear, and full-screen blit.
+                bool anyVisible = false;
+                if (orbs != null)
+                {
+                    for (int i = 0; i < orbs.Count; i++)
+                    {
+                        if (IsHolyOrbOnScreen(orbs[i]))
+                        {
+                            anyVisible = true;
+                            break;
+                        }
+                    }
+                }
+                if (!anyVisible && lights != null)
+                {
+                    for (int i = 0; i < lights.Count; i++)
+                    {
+                        if (IsHolyOrbOnScreen(lights[i]))
+                        {
+                            anyVisible = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!anyVisible)
+                    return;
+            }
+
+            orig(self);
+        }
+
+        private static void OnDrawSingleHolyOrbTrail(Action<object> orig, object self)
+        {
+            if (self is ModProjectile mp && OptimizerCache.ConfigLoaded && !Main.gameMenu)
+            {
+                Projectile p = mp.Projectile;
+                if (p != null)
+                {
+                    if (!IsHolyOrbOnScreen(p))
+                        return;
+
+                    if (!OptimizerCache.PreserveVanillaVisuals &&
+                        !OptimizerCache.IsCalmFlagshipOrPC &&
+                        _lastHolyOrbSwarmCount > 16)
+                    {
+                        TrailAfterimageMode mode = OptimizerCache.EffectiveProjectileAfterimages;
+                        if (mode == TrailAfterimageMode.Off)
+                            return;
+                        if (mode == TrailAfterimageMode.Minimal && (p.whoAmI % 3) != 0)
+                            return;
+                        if (mode == TrailAfterimageMode.Half && (p.whoAmI & 1) != 0)
+                            return;
+                    }
+                }
+            }
+
+            orig(self);
+        }
+
+        // =====================================================================
+        // 16. CalamityDrawParameterNPC.ShouldDrawMiracleBlight Zero-Alloc Fix
+        // =====================================================================
+        private bool SetupMiracleBlightZeroAlloc(Assembly calAsm)
+        {
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+                Type paramNpcType = calAsm.GetType("CalamityMod.NPCs.CalamityDrawParameterNPC");
+                Type calGlobalNpcType = calAsm.GetType("CalamityMod.NPCs.CalamityGlobalNPC");
+                if (paramNpcType == null || calGlobalNpcType == null || !typeof(GlobalNPC).IsAssignableFrom(calGlobalNpcType))
+                    return false;
+
+                MethodInfo shouldDrawMethod = paramNpcType.GetMethod(
+                    "ShouldDrawMiracleBlight",
+                    sFlags,
+                    null,
+                    new[] { typeof(NPC) },
+                    null);
+                PropertyInfo exclProp = paramNpcType.GetProperty("MiracleBlightExcludedNPCs", sFlags);
+                MemberInfo mbMember = (MemberInfo)calGlobalNpcType.GetField("miracleBlight", iFlags)
+                    ?? calGlobalNpcType.GetProperty("miracleBlight", iFlags);
+
+                if (shouldDrawMethod == null || shouldDrawMethod.ReturnType != typeof(bool) || mbMember == null)
+                    return false;
+
+                Type checkerType = typeof(CalamityMiracleBlightChecker<>).MakeGenericType(calGlobalNpcType);
+                MethodInfo initM = checkerType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo hasM = checkerType.GetMethod("HasMiracleBlight", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo clearM = checkerType.GetMethod("Clear", BindingFlags.Static | BindingFlags.Public);
+                if (initM == null || hasM == null || !(bool)initM.Invoke(null, new object[] { mbMember }))
+                    return false;
+
+                var excluded = new HashSet<int>();
+                if (exclProp != null && exclProp.GetValue(null) is IEnumerable<int> list)
+                {
+                    foreach (int id in list)
+                        excluded.Add(id);
+                }
+
+                _miracleBlightExcludedSet = excluded;
+                _hasMiracleBlight = (Func<NPC, bool>)Delegate.CreateDelegate(typeof(Func<NPC, bool>), hasM);
+                if (clearM != null)
+                    _clearMiracleBlightChecker = (Action)Delegate.CreateDelegate(typeof(Action), clearM);
+
+                MonoModHooks.Add(shouldDrawMethod, (Func<Func<NPC, bool>, NPC, bool>)OnShouldDrawMiracleBlight);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"CalamityEngineOpt ShouldDrawMiracleBlight zero-alloc skipped: {ex.Message}");
+                try { _clearMiracleBlightChecker?.Invoke(); } catch { }
+                _clearMiracleBlightChecker = null;
+                _hasMiracleBlight = null;
+                _miracleBlightExcludedSet = null;
+                return false;
+            }
+        }
+
+        private static bool OnShouldDrawMiracleBlight(Func<NPC, bool> orig, NPC npc)
+        {
+            if (npc == null || !npc.active || npc.type <= 0 || npc.IsABestiaryIconDummy)
+                return false;
+
+            if (OptimizerCache.ConfigLoaded && _hasMiracleBlight != null)
+            {
+                // Upstream evaluates MiracleBlightExcludedNPCs => new() List<int> on EVERY active NPC
+                // EVERY tick BEFORE checking calNPC.miracleBlight. Early-out zero-alloc first!
+                if (!_hasMiracleBlight(npc))
+                    return false;
+
+                if (_miracleBlightExcludedSet != null && _miracleBlightExcludedSet.Contains(npc.type))
+                    return false;
+
+                // Skip per-segment full-screen MiracleBlight RT shader passes on worm body/tail segments
+                // on mobile or stressed profiles (head still renders normally).
+                if (npc.realLife >= 0 &&
+                    npc.realLife != npc.whoAmI &&
+                    !OptimizerCache.PreserveVanillaVisuals &&
+                    (OptimizerCache.IsBossStormProfileEligible || OptimizerCache.AdaptiveStressActive))
+                {
+                    return false;
+                }
+            }
+
+            return orig(npc);
+        }
+
+        // =====================================================================
+        // 17. GeneralParticleHandler.SpawnParticle MP Other-Player Suppression
+        // =====================================================================
+        private bool SetupMpParticleSuppressGuard(Assembly calAsm)
+        {
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                Type handlerType = calAsm.GetType("CalamityMod.Particles.GeneralParticleHandler");
+                Type particleType = calAsm.GetType("CalamityMod.Particles.Particle");
+                Type layerEnum = calAsm.GetType("CalamityMod.Enums.GeneralDrawLayer");
+                if (handlerType == null || particleType == null)
+                    return false;
+
+                if (layerEnum != null && layerEnum.IsEnum)
+                {
+                    Type nullableLayer = typeof(Nullable<>).MakeGenericType(layerEnum);
+                    MethodInfo spawn3 = handlerType.GetMethod(
+                        "SpawnParticle",
+                        sFlags,
+                        null,
+                        new[] { particleType, typeof(bool), nullableLayer },
+                        null);
+                    if (spawn3 != null && spawn3.ReturnType == typeof(void))
+                    {
+                        Type bridgeType = typeof(CalamitySpawnParticleBridge<,>).MakeGenericType(particleType, layerEnum);
+                        MethodInfo hookM = bridgeType.GetMethod("OnSpawnParticle3", BindingFlags.Static | BindingFlags.Public);
+                        if (hookM != null)
+                        {
+                            Type origDel = typeof(Action<,,>).MakeGenericType(particleType, typeof(bool), nullableLayer);
+                            Type hookDel = typeof(Action<,,,>).MakeGenericType(origDel, particleType, typeof(bool), nullableLayer);
+                            MonoModHooks.Add(spawn3, Delegate.CreateDelegate(hookDel, hookM));
+                            _clearSpawnParticleBridge = null;
+                            return true;
+                        }
+                    }
+                }
+
+                // Fallback for older Calamity versions with 1-parameter SpawnParticle(Particle)
+                MethodInfo spawn1 = handlerType.GetMethod("SpawnParticle", sFlags, null, new[] { particleType }, null);
+                if (spawn1 != null && spawn1.ReturnType == typeof(void))
+                {
+                    MonoModHooks.Add(spawn1, (Action<Action<object>, object>)OnSpawnParticleFallback1);
+                    return true;
+                }
+
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"CalamityEngineOpt GeneralParticleHandler MP guard skipped: {ex.Message}");
+                return false;
+            }
+        }
+
+        private static void OnSpawnParticleFallback1(Action<object> orig, object particle)
+        {
+            if (OptimizerCache.SuppressOtherPlayerProjFxDepth > 0 &&
+                OptimizerCache.HideOtherPlayerProjectiles &&
+                Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+            orig(particle);
+        }
+
+        // =====================================================================
         // Lifecycle & Expression Helpers
         // =====================================================================
         public override void OnWorldLoad()
@@ -1436,6 +1778,7 @@ namespace UltraOptimizer.Systems
             try { _resetPixelationBridge?.Invoke(); } catch { }
             _lavaRtClean = false;
             _sunkenWaterRtDirty = true;
+            _lastHolyOrbSwarmCount = 0;
         }
 
         public override void OnWorldUnload()
@@ -1443,12 +1786,15 @@ namespace UltraOptimizer.Systems
             try { _resetPixelationBridge?.Invoke(); } catch { }
             _lavaRtClean = false;
             _sunkenWaterRtDirty = true;
+            _lastHolyOrbSwarmCount = 0;
         }
 
         public override void Unload()
         {
             try { _clearPixelationBridge?.Invoke(); } catch { }
             try { _clearRendererBridge?.Invoke(); } catch { }
+            try { _clearMiracleBlightChecker?.Invoke(); } catch { }
+            try { _clearSpawnParticleBridge?.Invoke(); } catch { }
 
             _resetPixelationBridge = null;
             _clearPixelationBridge = null;
@@ -1500,6 +1846,15 @@ namespace UltraOptimizer.Systems
             _getBaseSetSpawnRate = null;
             _setBaseSetSpawnRate = null;
             _getBaseSetLifetime = null;
+
+            _getHolyBurnOrbs = null;
+            _getHolyLights = null;
+            _lastHolyOrbSwarmCount = 0;
+
+            _hasMiracleBlight = null;
+            _clearMiracleBlightChecker = null;
+            _miracleBlightExcludedSet = null;
+            _clearSpawnParticleBridge = null;
         }
 
         private static Func<T> CompileStaticFieldGetter<T>(FieldInfo field)
@@ -1811,6 +2166,68 @@ namespace UltraOptimizer.Systems
             }
 
             orig(drawLayer);
+        }
+    }
+
+    internal static class CalamityMiracleBlightChecker<TCalNpc>
+        where TCalNpc : GlobalNPC
+    {
+        private static Func<TCalNpc, bool> _getMiracleBlight;
+
+        public static bool Initialize(MemberInfo mbMember)
+        {
+            try
+            {
+                ParameterExpression p = Expression.Parameter(typeof(TCalNpc), "g");
+                Expression access;
+                if (mbMember is FieldInfo fi && fi.FieldType == typeof(bool))
+                    access = Expression.Field(p, fi);
+                else if (mbMember is PropertyInfo pi && pi.PropertyType == typeof(bool))
+                    access = Expression.Property(p, pi);
+                else
+                    return false;
+
+                _getMiracleBlight = Expression.Lambda<Func<TCalNpc, bool>>(access, p)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                return true;
+            }
+            catch
+            {
+                _getMiracleBlight = null;
+                return false;
+            }
+        }
+
+        public static bool HasMiracleBlight(NPC npc)
+        {
+            Func<TCalNpc, bool> getter = _getMiracleBlight;
+            return getter != null && npc.TryGetGlobalNPC<TCalNpc>(out TCalNpc g) && getter(g);
+        }
+
+        public static void Clear()
+        {
+            _getMiracleBlight = null;
+        }
+    }
+
+    internal static class CalamitySpawnParticleBridge<TParticle, TLayer>
+        where TParticle : class
+        where TLayer : struct, Enum
+    {
+        public static void OnSpawnParticle3(
+            Action<TParticle, bool, TLayer?> orig,
+            TParticle particle,
+            bool pixelate,
+            TLayer? manualDrawLayerOverride)
+        {
+            if (OptimizerCache.SuppressOtherPlayerProjFxDepth > 0 &&
+                OptimizerCache.HideOtherPlayerProjectiles &&
+                Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+
+            orig(particle, pixelate, manualDrawLayerOverride);
         }
     }
 

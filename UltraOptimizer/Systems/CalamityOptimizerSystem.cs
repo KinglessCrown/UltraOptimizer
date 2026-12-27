@@ -581,7 +581,11 @@ namespace UltraOptimizer.Systems
 
             if (_tileBlendMember != null && _tileBlendDisableEnum != null)
             {
-                bool wantDisableTileBlend = wantDisableExtra && OptimizerCache.EffectiveIsUltraLow;
+                bool wantDisableTileBlend = wantDisableExtra &&
+                    (OptimizerCache.EffectiveIsUltraLow ||
+                     OptimizerCache.EffectiveIsMaxFps ||
+                     ((OptimizerCache.AnyBossAlive || OptimizerCache.AdaptiveStressActive) &&
+                      (OptimizerCache.IsHighDrawCallOverheadRenderer || OptimizerCache.IsFillRateSensitiveGpu || OptimizerCache.AdaptiveStressHeavy)));
                 if (!_hasAppliedTileBlend || wantDisableTileBlend != _lastAppliedTileBlendDisabled)
                 {
                     try

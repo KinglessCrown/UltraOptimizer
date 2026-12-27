@@ -22,6 +22,8 @@ namespace UltraOptimizer.Systems
     {
         private delegate void OrigNpcDrawEffects(NPC npc, ref Color drawColor);
         private delegate void HookNpcDrawEffects(OrigNpcDrawEffects orig, NPC npc, ref Color drawColor);
+        private delegate bool OrigNpcPreDraw(NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor);
+        private delegate bool HookNpcPreDraw(OrigNpcPreDraw orig, NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor);
 
         private delegate void OrigDrawAfterimagesCentered(
             Projectile proj,
@@ -59,7 +61,19 @@ namespace UltraOptimizer.Systems
 
         private static readonly List<Hook> _hooks = new();
         private static Hook _npcDrawEffectsHook;
+        private static Hook _npcWormPreDrawHook;
         private static bool _pendingNpcDrawEffectsAttach;
+
+        // 0 = unknown, 1 = cullable off-screen worm body/tail segment, 2 = never cull (head/limb/normal)
+        private static byte[] _wormSegmentCullCache = Array.Empty<byte>();
+
+        private static readonly string[] WormBodyIncludeTokens = { "Body", "Tail", "Segment" };
+        private static readonly string[] WormBodyExcludeTokens =
+        {
+            "Head", "Hand", "Claw", "Arm", "Cannon", "Laser", "Flamethrower",
+            "Nuke", "Tesla", "Turret", "Tentacle", "Hook", "Chain", "Probe",
+            "Eye", "Core", "Wing", "Foot", "Leg", "Shield", "Portal"
+        };
 
         public override bool IsLoadingEnabled(Mod mod)
         {
@@ -72,26 +86,29 @@ namespace UltraOptimizer.Systems
                 return;
 
             OptimizerCache.DetectLoadedMods();
+            _wormSegmentCullCache = NPCLoader.NPCCount > 0 ? new byte[NPCLoader.NPCCount] : Array.Empty<byte>();
 
             int afterimageHooks = SetupCalamityAfterimageGuards();
 
             if (OptimizerCache.ShouldCooperateWithMobilePerf)
             {
                 // Defer to first Main Thread world tick at priority 950 so MobilePerfSuite's
-                // EntityHookDispatchPatch (priority 903) keeps its full flattened NPCLoader.DrawEffects table.
+                // EntityHookDispatchPatch (priority 903) keeps its full flattened NPC hook tables.
                 _pendingNpcDrawEffectsAttach = true;
             }
             else
             {
                 _pendingNpcDrawEffectsAttach = false;
-                AttachNpcDrawEffectsHook();
+                AttachNpcHooks();
             }
 
-            if (afterimageHooks > 0 || _npcDrawEffectsHook != null || _pendingNpcDrawEffectsAttach)
+            if (afterimageHooks > 0 || _npcDrawEffectsHook != null || _npcWormPreDrawHook != null || _pendingNpcDrawEffectsAttach)
             {
-                string debuffState = _pendingNpcDrawEffectsAttach ? "deferred(priority950)" : (_npcDrawEffectsHook != null).ToString();
+                string npcState = _pendingNpcDrawEffectsAttach
+                    ? "deferred(priority950)"
+                    : $"debuff={_npcDrawEffectsHook != null},wormCull={_npcWormPreDrawHook != null}";
                 Mod.Logger.Info(
-                    $"AfterimageAndDebuffOpt: active (calamityAfterimages={afterimageHooks}, npcDebuffThrottle={debuffState}).");
+                    $"AfterimageAndDebuffOpt: active (calamityAfterimages={afterimageHooks}, npcHooks={npcState}).");
             }
         }
 
@@ -103,34 +120,130 @@ namespace UltraOptimizer.Systems
             if (_pendingNpcDrawEffectsAttach)
             {
                 _pendingNpcDrawEffectsAttach = false;
-                AttachNpcDrawEffectsHook();
+                AttachNpcHooks();
             }
         }
 
-        private void AttachNpcDrawEffectsHook()
+        private void AttachNpcHooks()
         {
-            if (_npcDrawEffectsHook != null)
-                return;
-
-            try
+            if (_npcDrawEffectsHook == null)
             {
-                MethodInfo drawEffects = typeof(NPCLoader).GetMethod(
-                    "DrawEffects",
-                    BindingFlags.Static | BindingFlags.Public,
-                    null,
-                    new[] { typeof(NPC), typeof(Color).MakeByRefType() },
-                    null);
-                if (drawEffects == null || drawEffects.ReturnType != typeof(void))
-                    return;
+                try
+                {
+                    MethodInfo drawEffects = typeof(NPCLoader).GetMethod(
+                        "DrawEffects",
+                        BindingFlags.Static | BindingFlags.Public,
+                        null,
+                        new[] { typeof(NPC), typeof(Color).MakeByRefType() },
+                        null);
+                    if (drawEffects != null && drawEffects.ReturnType == typeof(void))
+                    {
+                        var order = new DetourConfig("UltraOptimizer.NpcDebuffThrottle", priority: 950);
+                        _npcDrawEffectsHook = new Hook(drawEffects, (HookNpcDrawEffects)OnNpcDrawEffects, order);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Mod.Logger.Warn($"AfterimageAndDebuffOpt NPCLoader.DrawEffects hook skipped: {ex.Message}");
+                    _npcDrawEffectsHook = null;
+                }
+            }
 
-                var order = new DetourConfig("UltraOptimizer.NpcDebuffThrottle", priority: 950);
-                _npcDrawEffectsHook = new Hook(drawEffects, (HookNpcDrawEffects)OnNpcDrawEffects, order);
-            }
-            catch (Exception ex)
+            if (_npcWormPreDrawHook == null)
             {
-                Mod.Logger.Warn($"AfterimageAndDebuffOpt NPCLoader.DrawEffects hook skipped: {ex.Message}");
-                _npcDrawEffectsHook = null;
+                try
+                {
+                    MethodInfo preDraw = typeof(NPCLoader).GetMethod(
+                        "PreDraw",
+                        BindingFlags.Static | BindingFlags.Public,
+                        null,
+                        new[] { typeof(NPC), typeof(SpriteBatch), typeof(Vector2), typeof(Color) },
+                        null);
+                    if (preDraw != null && preDraw.ReturnType == typeof(bool))
+                    {
+                        var order = new DetourConfig("UltraOptimizer.OffscreenWormSegmentCull", priority: 950);
+                        _npcWormPreDrawHook = new Hook(preDraw, (HookNpcPreDraw)OnNpcPreDrawWormCull, order);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Mod.Logger.Warn($"AfterimageAndDebuffOpt NPCLoader.PreDraw worm-cull hook skipped: {ex.Message}");
+                    _npcWormPreDrawHook = null;
+                }
             }
+        }
+
+        internal static bool IsOffscreenCullableWormBody(NPC npc)
+        {
+            if (npc == null || npc.boss || npc.IsABestiaryIconDummy)
+                return false;
+
+            if (npc.realLife < 0 || npc.realLife == npc.whoAmI)
+                return false;
+
+            int type = npc.type;
+            byte[] cache = _wormSegmentCullCache;
+            if ((uint)type < (uint)cache.Length)
+            {
+                byte cached = cache[type];
+                if (cached == 1) return true;
+                if (cached == 2) return false;
+            }
+
+            bool isWormBody = npc.aiStyle == 6;
+            if (!isWormBody && npc.ModNPC != null)
+            {
+                string name = npc.ModNPC.Name ?? string.Empty;
+                bool hasInc = false;
+                for (int i = 0; i < WormBodyIncludeTokens.Length; i++)
+                {
+                    if (name.Contains(WormBodyIncludeTokens[i], StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasInc = true;
+                        break;
+                    }
+                }
+
+                if (hasInc)
+                {
+                    bool hasExc = false;
+                    for (int i = 0; i < WormBodyExcludeTokens.Length; i++)
+                    {
+                        if (name.Contains(WormBodyExcludeTokens[i], StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasExc = true;
+                            break;
+                        }
+                    }
+                    isWormBody = !hasExc;
+                }
+            }
+
+            if ((uint)type < (uint)cache.Length)
+                cache[type] = isWormBody ? (byte)1 : (byte)2;
+
+            return isWormBody;
+        }
+
+        private static bool OnNpcPreDrawWormCull(OrigNpcPreDraw orig, NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        {
+            if (OptimizerCache.ActiveWormSegmentCull &&
+                !Main.gameMenu &&
+                IsOffscreenCullableWormBody(npc))
+            {
+                // Generous +180px safety margin outside visible screen so on-screen segments NEVER pop in
+                float x = npc.position.X;
+                float y = npc.position.Y;
+                if (x + npc.width < OptimizerCache.NpcMinX ||
+                    x > OptimizerCache.NpcMaxX ||
+                    y + npc.height < OptimizerCache.NpcMinY ||
+                    y > OptimizerCache.NpcMaxY)
+                {
+                    return false;
+                }
+            }
+
+            return orig(npc, spriteBatch, screenPos, drawColor);
         }
 
         private static void OnNpcDrawEffects(OrigNpcDrawEffects orig, NPC npc, ref Color drawColor)
@@ -293,6 +406,12 @@ namespace UltraOptimizer.Systems
                 try { _npcDrawEffectsHook.Dispose(); } catch { }
                 _npcDrawEffectsHook = null;
             }
+            if (_npcWormPreDrawHook != null)
+            {
+                try { _npcWormPreDrawHook.Dispose(); } catch { }
+                _npcWormPreDrawHook = null;
+            }
+            _wormSegmentCullCache = Array.Empty<byte>();
 
             for (int i = 0; i < _hooks.Count; i++)
             {
