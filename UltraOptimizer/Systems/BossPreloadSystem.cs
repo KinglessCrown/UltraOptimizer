@@ -45,6 +45,7 @@ namespace UltraOptimizer.Systems
         private static readonly Queue<Effect> _effectQueue = new(32);
 
         private static RenderTarget2D _warmupRt;
+        private static int _shaderWarmupDeferCount;
         private static int _lastPreloadedTexturesCount;
         private static int _lastWarmedShadersCount;
 
@@ -293,11 +294,20 @@ namespace UltraOptimizer.Systems
                     try
                     {
                         if (entry.IsModded)
-                            ModContent.Request<Texture2D>(entry.Path, AssetRequestMode.AsyncLoad);
+                        {
+                            if (ModContent.HasAsset(entry.Path))
+                            {
+                                ModContent.Request<Texture2D>(entry.Path, AssetRequestMode.AsyncLoad);
+                                _lastPreloadedTexturesCount++;
+                                requested++;
+                            }
+                        }
                         else
+                        {
                             Main.Assets.Request<Texture2D>(entry.Path, AssetRequestMode.AsyncLoad);
-                        _lastPreloadedTexturesCount++;
-                        requested++;
+                            _lastPreloadedTexturesCount++;
+                            requested++;
+                        }
                     }
                     catch { }
                 }
@@ -315,6 +325,11 @@ namespace UltraOptimizer.Systems
                     TryWarmSingleEffectSafe(eff);
                 }
             }
+            else if (_effectQueue.Count == 0 && _warmupRt != null)
+            {
+                // Release the 4x4 warmup RT once all queued shaders are warmed
+                DisposeWarmupRt();
+            }
         }
 
         private static void TryWarmSingleEffectSafe(Effect effect)
@@ -322,17 +337,28 @@ namespace UltraOptimizer.Systems
             if (effect == null || effect.IsDisposed)
                 return;
 
-            GraphicsDevice gd = Main.instance?.GraphicsDevice;
-            if (gd == null || gd.IsDisposed)
+            Main inst = Main.instance;
+            GraphicsDevice gd = inst?.GraphicsDevice;
+            if (inst == null || !inst.IsActive || gd == null || gd.IsDisposed || gd.GraphicsDeviceStatus != GraphicsDeviceStatus.Normal)
                 return;
 
-            // PF-11 guard: never interrupt an active offscreen RenderTarget binding
+            // PF-11 guard: never interrupt an active offscreen RenderTarget binding (capped to prevent infinite re-enqueue)
             RenderTargetBinding[] prevTargets = gd.GetRenderTargets();
             if (prevTargets != null && prevTargets.Length > 0)
             {
-                _effectQueue.Enqueue(effect);
+                if (++_shaderWarmupDeferCount <= 20)
+                {
+                    _effectQueue.Enqueue(effect);
+                }
+                else
+                {
+                    _effectQueue.Clear();
+                    _shaderWarmupDeferCount = 0;
+                    DisposeWarmupRt();
+                }
                 return;
             }
+            _shaderWarmupDeferCount = 0;
 
             if (_warmupRt == null || _warmupRt.IsDisposed)
             {
@@ -388,21 +414,41 @@ namespace UltraOptimizer.Systems
             }
         }
 
+        private static void DisposeWarmupRt()
+        {
+            RenderTarget2D rt = _warmupRt;
+            _warmupRt = null;
+            if (rt == null)
+                return;
+
+            if (Program.IsMainThread)
+            {
+                try { rt.Dispose(); } catch { }
+            }
+            else if (!Main.dedServ)
+            {
+                try { Main.QueueMainThreadAction(() => { try { rt.Dispose(); } catch { } }); } catch { }
+            }
+        }
+
         public override void OnWorldUnload()
         {
             if (Main.dedServ)
                 return;
             _texQueue.Clear();
             _effectQueue.Clear();
+            _shaderWarmupDeferCount = 0;
             _preloadedBossNpcTypes.Clear();
             _preloadedModNamespaces.Clear();
             _preloadedSummonItemTypes.Clear();
+            DisposeWarmupRt();
         }
 
         public override void Unload()
         {
             _texQueue.Clear();
             _effectQueue.Clear();
+            _shaderWarmupDeferCount = 0;
             _modBossProjTypes.Clear();
             _modEffects.Clear();
             _preloadedBossNpcTypes.Clear();
@@ -411,16 +457,7 @@ namespace UltraOptimizer.Systems
             _warmedEffects.Clear();
             _lastPreloadedTexturesCount = 0;
             _lastWarmedShadersCount = 0;
-
-            if (_warmupRt != null)
-            {
-                RenderTarget2D rt = _warmupRt;
-                _warmupRt = null;
-                if (!Main.dedServ)
-                {
-                    try { Main.QueueMainThreadAction(() => { try { rt.Dispose(); } catch { } }); } catch { }
-                }
-            }
+            DisposeWarmupRt();
         }
     }
 }

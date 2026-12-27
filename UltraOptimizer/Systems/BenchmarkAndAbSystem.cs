@@ -92,9 +92,10 @@ namespace UltraOptimizer.Systems
         private static double _phaseSeconds = 5.0;
         private static int _phaseIndex; // 0=ON, 1=OFF, 2=OFF, 3=ON (ABBA)
         private static int _phaseWarmupLeft;
-        private static long _phaseStartTs;
+        private static double _phaseActiveSec;
+        private static long _phaseActiveAllocBytes;
         private static long _lastFrameTs;
-        private static long _phaseStartAlloc;
+        private static long _lastFrameAlloc;
         private static int _phaseStartGc0;
         private static int _phaseStartGc1;
         private static int _phaseStartGc2;
@@ -123,18 +124,23 @@ namespace UltraOptimizer.Systems
             if (Main.gameMenu || Main.gamePaused || !Main.hasFocus)
             {
                 _lastFrameTs = Stopwatch.GetTimestamp();
+                _lastFrameAlloc = GC.GetAllocatedBytesForCurrentThread();
                 return;
             }
 
             long now = Stopwatch.GetTimestamp();
+            long allocNow = GC.GetAllocatedBytesForCurrentThread();
             if (_lastFrameTs == 0)
             {
                 _lastFrameTs = now;
+                _lastFrameAlloc = allocNow;
                 return;
             }
 
             double dtSec = (now - _lastFrameTs) / (double)Stopwatch.Frequency;
+            long dtAlloc = allocNow >= _lastFrameAlloc ? (allocNow - _lastFrameAlloc) : 0L;
             _lastFrameTs = now;
+            _lastFrameAlloc = allocNow;
 
             if (dtSec <= 0.0001 || dtSec > 0.5)
                 return;
@@ -143,11 +149,14 @@ namespace UltraOptimizer.Systems
             {
                 _phaseWarmupLeft--;
                 if (_phaseWarmupLeft == 0)
-                    BeginMeasurementWindow(now);
+                    BeginMeasurementWindow();
                 return;
             }
 
             float dtMs = (float)(dtSec * 1000.0);
+            _phaseActiveSec += dtSec;
+            _phaseActiveAllocBytes += dtAlloc;
+
             bool isOnArm = (_phaseIndex == 0 || _phaseIndex == 3);
             if (isOnArm)
             {
@@ -160,10 +169,9 @@ namespace UltraOptimizer.Systems
                     _offFramesMs[_offCount++] = dtMs;
             }
 
-            double phaseElapsed = (now - _phaseStartTs) / (double)Stopwatch.Frequency;
-            if (phaseElapsed >= _phaseSeconds)
+            if (_phaseActiveSec >= _phaseSeconds)
             {
-                FinishCurrentPhase(now, isOnArm);
+                FinishCurrentPhase(isOnArm);
                 AdvancePhaseOrFeature();
             }
         }
@@ -193,6 +201,13 @@ namespace UltraOptimizer.Systems
                 return false;
             }
 
+            if (id == FeatureId.EffectRes &&
+                (OptimizerCache.IsDynamicResScaleEnabled || OptimizerCache.IsDecoupledWorldScaleEnabled))
+            {
+                reply = "[UltraOptimizer AB] EffectResolutionScale yields while tML Pocket Launcher DRS or DecoupledWorldScale is active (both arms would run at Full). Disable launcher scaling to A/B test effectres.";
+                return false;
+            }
+
             StopInternal(notify: false);
             _queue.Clear();
             _flaggedNoGain.Clear();
@@ -209,12 +224,18 @@ namespace UltraOptimizer.Systems
             StopInternal(notify: false);
             _queue.Clear();
             _flaggedNoGain.Clear();
+            bool skipEffectRes = OptimizerCache.IsDynamicResScaleEnabled || OptimizerCache.IsDecoupledWorldScaleEnabled;
             for (int i = 0; i < DefaultSuite.Length; i++)
+            {
+                if (skipEffectRes && DefaultSuite[i] == FeatureId.EffectRes)
+                    continue;
                 _queue.Add(DefaultSuite[i]);
+            }
+            int totalFeatures = _queue.Count;
             _phaseSeconds = Math.Clamp(phaseSeconds, 2.0, 15.0);
             CaptureBaseline();
             StartNextQueuedFeature();
-            reply = $"[UltraOptimizer AB] Started {_queue.Count}-feature ABBA suite ({_phaseSeconds:0.#}s/phase). Original settings restore automatically when finished or via /uo ab stop.";
+            reply = $"[UltraOptimizer AB] Started {totalFeatures}-feature ABBA suite ({_phaseSeconds:0.#}s/phase). Original settings restore automatically when finished or via /uo ab stop.";
             return true;
         }
 
@@ -233,6 +254,9 @@ namespace UltraOptimizer.Systems
             _running = false;
             _queue.Clear();
             _lastFrameTs = 0;
+            _lastFrameAlloc = 0;
+            _phaseActiveSec = 0;
+            _phaseActiveAllocBytes = 0;
 
             if (wasRunning)
                 RestoreBaseline();
@@ -314,6 +338,7 @@ namespace UltraOptimizer.Systems
             _phaseIndex = 0;
             _running = true;
             _lastFrameTs = Stopwatch.GetTimestamp();
+            _lastFrameAlloc = GC.GetAllocatedBytesForCurrentThread();
             ApplyArmAndBeginWarmup(enabled: true);
         }
 
@@ -321,22 +346,23 @@ namespace UltraOptimizer.Systems
         {
             ApplyFeatureState(_activeFeature, enabled);
             _phaseWarmupLeft = WarmupFramesPerPhase;
-            _phaseStartTs = Stopwatch.GetTimestamp();
+            _phaseActiveSec = 0;
+            _phaseActiveAllocBytes = 0;
         }
 
-        private static void BeginMeasurementWindow(long now)
+        private static void BeginMeasurementWindow()
         {
-            _phaseStartTs = now;
-            _phaseStartAlloc = GC.GetAllocatedBytesForCurrentThread();
+            _phaseActiveSec = 0;
+            _phaseActiveAllocBytes = 0;
             _phaseStartGc0 = GC.CollectionCount(0);
             _phaseStartGc1 = GC.CollectionCount(1);
             _phaseStartGc2 = GC.CollectionCount(2);
         }
 
-        private static void FinishCurrentPhase(long now, bool isOnArm)
+        private static void FinishCurrentPhase(bool isOnArm)
         {
-            double sec = Math.Max(0.01, (now - _phaseStartTs) / (double)Stopwatch.Frequency);
-            long alloc = Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - _phaseStartAlloc);
+            double sec = Math.Max(0.01, _phaseActiveSec);
+            long alloc = Math.Max(0L, _phaseActiveAllocBytes);
             int g0 = Math.Max(0, GC.CollectionCount(0) - _phaseStartGc0);
             int g1 = Math.Max(0, GC.CollectionCount(1) - _phaseStartGc1);
             int g2 = Math.Max(0, GC.CollectionCount(2) - _phaseStartGc2);

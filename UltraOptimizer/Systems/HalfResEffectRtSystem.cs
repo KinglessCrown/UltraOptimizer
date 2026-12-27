@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MonoMod.RuntimeDetour;
 using Terraria;
+using Terraria.Graphics.Capture;
 using Terraria.Graphics.Effects;
 using Terraria.ModLoader;
 
@@ -11,16 +14,16 @@ namespace UltraOptimizer.Systems
 {
     /// <summary>
     /// Scoped Half-Resolution Full-Screen Effect Shader Optimizer (live, zero-reload):
-    /// - Lazy-attaches a priority-850 hook on FilterManager.EndCapture ONLY when
+    /// - Lazy-attaches an INNERMOST (priority: -500) hook on FilterManager.EndCapture ONLY when
     ///   OptimizerCache.UseHalfResModEffects is true (0 hooks on Flagship/PC, Vanilla, or
     ///   when tML Pocket Launcher's DRS / DecoupledWorldScale is already active).
-    /// - When one or more full-screen Filters.Scene shaders are active (e.g. Calamity/Infernum
-    ///   boss filters, biome/pillar shaders, bloom/distortion passes), downsamples Main.screenTarget
-    ///   into a 50% x 50% target (4x fewer pixels shaded), executes the filter shader chain at half
-    ///   resolution, and smoothly bilinear-stretches the result back onto finalTexture before UI draws.
-    /// - Non-shader frames, custom offscreen captures (screenTarget1 != Main.screenTarget), and
-    ///   inverted-gravity frames pass straight through at 100% native resolution.
-    /// - HUD, text, menus, and boss bars always draw after EndCapture at 100% native sharpness.
+    /// - Because priority -500 runs inside other mods' On_FilterManager.EndCapture hooks (priority 0),
+    ///   mod hooks always receive native Main.screenTarget and finalTexture.
+    /// - Verifies at least one filter in _activeFilters is actually visible and >= _priorityThreshold
+    ///   (zero-alloc LinkedListNode walk) so faded/hidden filters never downsample the world.
+    /// - Temporarily detaches FilterManager.OnPostDraw during the half-res pass and invokes it
+    ///   AFTER upscaling back to finalTexture so mod post-draw overlays render at 100% native res.
+    /// - Clears gd.Textures[0] after each SpriteBatch pass to avoid GLES3/ANGLE FBO feedback loops.
     /// - Automatically releases half-res RTs after idle timeout or on Unload().
     /// </summary>
     public class HalfResEffectRtSystem : ModSystem
@@ -45,6 +48,11 @@ namespace UltraOptimizer.Systems
         private static Hook _endCaptureHook;
         private static bool _attachAttempted;
         private static bool _inHalfResPass;
+
+        private static Func<FilterManager, LinkedList<Filter>> _getActiveFilters;
+        private static Func<FilterManager, EffectPriority> _getPriorityThreshold;
+        private static Func<FilterManager, Action> _getOnPostDraw;
+        private static Action<FilterManager, Action> _setOnPostDraw;
 
         private static RenderTarget2D _halfRt1;
         private static RenderTarget2D _halfRt2;
@@ -84,7 +92,8 @@ namespace UltraOptimizer.Systems
             try
             {
                 const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-                MethodInfo endCapture = typeof(FilterManager).GetMethod(
+                Type fmType = typeof(FilterManager);
+                MethodInfo endCapture = fmType.GetMethod(
                     "EndCapture",
                     iFlags,
                     null,
@@ -93,15 +102,65 @@ namespace UltraOptimizer.Systems
                 if (endCapture == null || endCapture.ReturnType != typeof(void))
                     return;
 
-                var order = new DetourConfig("UltraOptimizer.HalfResEffects", priority: 850);
+                FieldInfo activeFiltersField = fmType.GetField("_activeFilters", iFlags);
+                if (activeFiltersField != null && activeFiltersField.FieldType == typeof(LinkedList<Filter>))
+                {
+                    ParameterExpression pSelf = Expression.Parameter(fmType, "self");
+                    _getActiveFilters = Expression.Lambda<Func<FilterManager, LinkedList<Filter>>>(
+                        Expression.Field(pSelf, activeFiltersField), pSelf).Compile(OptimizerCache.PreferInterpretedExpressions);
+                }
+
+                FieldInfo thresholdField = fmType.GetField("_priorityThreshold", iFlags);
+                if (thresholdField != null && thresholdField.FieldType == typeof(EffectPriority))
+                {
+                    ParameterExpression pSelf = Expression.Parameter(fmType, "self");
+                    _getPriorityThreshold = Expression.Lambda<Func<FilterManager, EffectPriority>>(
+                        Expression.Field(pSelf, thresholdField), pSelf).Compile(OptimizerCache.PreferInterpretedExpressions);
+                }
+
+                FieldInfo postDrawField = fmType.GetField("OnPostDraw", iFlags);
+                if (postDrawField != null && postDrawField.FieldType == typeof(Action))
+                {
+                    ParameterExpression pSelf = Expression.Parameter(fmType, "self");
+                    ParameterExpression pVal = Expression.Parameter(typeof(Action), "val");
+                    _getOnPostDraw = Expression.Lambda<Func<FilterManager, Action>>(
+                        Expression.Field(pSelf, postDrawField), pSelf).Compile(OptimizerCache.PreferInterpretedExpressions);
+                    _setOnPostDraw = Expression.Lambda<Action<FilterManager, Action>>(
+                        Expression.Assign(Expression.Field(pSelf, postDrawField), pVal), pSelf, pVal).Compile(OptimizerCache.PreferInterpretedExpressions);
+                }
+
+                // Priority -500 (innermost): other mods' EndCapture hooks (priority 0) see native screenTarget/finalTexture
+                var order = new DetourConfig("UltraOptimizer.HalfResEffects", priority: -500);
                 _endCaptureHook = new Hook(endCapture, (HookEndCapture)OnFilterManagerEndCapture, order);
-                Mod.Logger.Info("HalfResEffectRt: FilterManager.EndCapture scoped half-res shader pass ready (50% scale on active filters).");
+                Mod.Logger.Info("HalfResEffectRt: FilterManager.EndCapture scoped half-res shader pass ready (50% scale on visible filters).");
             }
             catch (Exception ex)
             {
                 Mod.Logger.Warn($"HalfResEffectRt hook skipped: {ex.Message}");
                 _endCaptureHook = null;
             }
+        }
+
+        private static bool HasVisibleActiveFilter(FilterManager self)
+        {
+            if (!self.HasActiveFilter())
+                return false;
+
+            if (_getActiveFilters == null)
+                return true;
+
+            LinkedList<Filter> list = _getActiveFilters(self);
+            if (list == null || list.Count == 0)
+                return false;
+
+            EffectPriority threshold = _getPriorityThreshold != null ? _getPriorityThreshold(self) : EffectPriority.VeryLow;
+            for (LinkedListNode<Filter> node = list.First; node != null; node = node.Next)
+            {
+                Filter f = node.Value;
+                if (f != null && f.Priority >= threshold && f.IsVisible())
+                    return true;
+            }
+            return false;
         }
 
         private static void OnFilterManagerEndCapture(
@@ -127,9 +186,12 @@ namespace UltraOptimizer.Systems
                 return;
             }
 
-            // Preserve native resolution on frames with no active fullscreen filter or inverted gravity
+            // Preserve native resolution during Camera Mode captures, inverted gravity, or when no filter is actually visible
+            CaptureManager cap = CaptureManager.Instance;
             Player lp = Main.LocalPlayer;
-            if ((lp != null && lp.gravDir == -1f) || !self.HasActiveFilter())
+            if ((cap != null && cap.IsCapturing) ||
+                (lp != null && lp.gravDir == -1f) ||
+                !HasVisibleActiveFilter(self))
             {
                 orig(self, finalTexture, screenTarget1, screenTarget2, clearColor);
                 return;
@@ -145,7 +207,7 @@ namespace UltraOptimizer.Systems
 
             GraphicsDevice gd = Main.instance?.GraphicsDevice;
             SpriteBatch sb = Main.spriteBatch;
-            if (gd == null || gd.IsDisposed || sb == null)
+            if (gd == null || gd.IsDisposed || gd.GraphicsDeviceStatus != GraphicsDeviceStatus.Normal || sb == null)
             {
                 orig(self, finalTexture, screenTarget1, screenTarget2, clearColor);
                 return;
@@ -161,8 +223,23 @@ namespace UltraOptimizer.Systems
 
             _inHalfResPass = true;
             _lastUsedTick = Main.GameUpdateCount;
+
+            // Detach OnPostDraw during the half-res pass so mod post-draw overlays render at 100% native res on finalTexture
+            Action savedPostDraw = null;
+            bool detachedPostDraw = false;
+            bool succeeded = false;
             try
             {
+                if (_getOnPostDraw != null && _setOnPostDraw != null)
+                {
+                    savedPostDraw = _getOnPostDraw(self);
+                    if (savedPostDraw != null)
+                    {
+                        _setOnPostDraw(self, null);
+                        detachedPostDraw = true;
+                    }
+                }
+
                 // 1. Bilinear downsample Main.screenTarget -> _halfRt1 (4x fewer pixels for fragment shaders)
                 gd.SetRenderTarget(_halfRt1);
                 gd.Clear(Color.Transparent);
@@ -174,11 +251,12 @@ namespace UltraOptimizer.Systems
                     RasterizerState.CullNone);
                 sb.Draw(screenTarget1, new Rectangle(0, 0, _halfW, _halfH), Color.White);
                 sb.End();
+                gd.Textures[0] = null;
 
-                // 2. Run the full FilterManager shader chain at half resolution into _halfOut
+                // 2. Run the FilterManager shader chain at half resolution into _halfOut
                 orig(self, _halfOut, _halfRt1, _halfRt2, clearColor);
 
-                // 3. Smoothly bilinear-upscale _halfOut -> finalTexture (backbuffer or target) before UI draws
+                // 3. Smoothly bilinear-upscale _halfOut -> finalTexture (backbuffer or target) before UI & OnPostDraw
                 gd.SetRenderTarget(finalTexture);
                 int outW = finalTexture != null ? finalTexture.Width : gd.PresentationParameters.BackBufferWidth;
                 int outH = finalTexture != null ? finalTexture.Height : gd.PresentationParameters.BackBufferHeight;
@@ -194,18 +272,37 @@ namespace UltraOptimizer.Systems
                     RasterizerState.CullNone);
                 sb.Draw(_halfOut, new Rectangle(0, 0, outW, outH), Color.White);
                 sb.End();
+                // Unbind _halfOut from Textures[0] so GLES3/ANGLE never sees an FBO-texture feedback loop next frame
+                gd.Textures[0] = null;
 
                 unchecked { _halfResFramesCount++; }
+                succeeded = true;
             }
             catch
             {
                 try { sb.End(); } catch { }
+                try { gd.Textures[0] = null; } catch { }
                 try { gd.SetRenderTarget(finalTexture); } catch { }
+                if (detachedPostDraw)
+                {
+                    try { _setOnPostDraw(self, savedPostDraw); } catch { }
+                    detachedPostDraw = false;
+                }
                 orig(self, finalTexture, screenTarget1, screenTarget2, clearColor);
             }
             finally
             {
+                if (detachedPostDraw)
+                {
+                    try { _setOnPostDraw(self, savedPostDraw); } catch { }
+                }
                 _inHalfResPass = false;
+            }
+
+            // Invoke deferred OnPostDraw now that finalTexture (native resolution) is active
+            if (succeeded && savedPostDraw != null)
+            {
+                savedPostDraw();
             }
         }
 
@@ -285,6 +382,10 @@ namespace UltraOptimizer.Systems
                 try { _endCaptureHook.Dispose(); } catch { }
                 _endCaptureHook = null;
             }
+            _getActiveFilters = null;
+            _getPriorityThreshold = null;
+            _getOnPostDraw = null;
+            _setOnPostDraw = null;
             _attachAttempted = false;
             _inHalfResPass = false;
             _lastUsedTick = 0u;

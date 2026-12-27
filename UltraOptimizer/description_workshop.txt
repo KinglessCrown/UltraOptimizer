@@ -14,6 +14,13 @@ UltraOptimizer is engineered to keep heavy modded Terraria playable and stable o
 [*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (46 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
 [/list]
 
+[h2]Changelog - v5.1.0.1 (Half-Res Shader, Preloader &amp; A/B Benchmark Hardening)[/h2]
+[list]
+[*][b]Half-Res Shader Mod Compatibility &amp; GLES3 Safety ([code]HalfResEffectRtSystem[/code]):[/b] Moved hook to innermost priority (-500) so other mods' [code]On_FilterManager.EndCapture[/code] hooks always see native targets, deferred [code]FilterManager.OnPostDraw[/code] until after upscaling back to [code]finalTexture[/code] so mod overlays stay 100% native resolution, verified at least one filter is actually visible and above priority threshold before downsampling, added Camera Mode ([code]CaptureManager.Instance.IsCapturing[/code]) guard, and unbound [code]GraphicsDevice.Textures[0][/code] after each pass to prevent GLES3/ANGLE FBO feedback loops.
+[*][b]Boss Preloader Hardening ([code]BossPreloadSystem[/code]):[/b] Added [code]ModContent.HasAsset[/code] check before async texture requests, capped shader warmup defers when an offscreen RT is bound, guarded against minimized/lost devices, and automatically released the 4x4 warmup RT once queued shaders finish warming.
+[*][b]A/B Benchmark Accuracy ([code]BenchmarkAndAbSystem[/code]):[/b] Switched phase duration and [code]Alloc MB/s[/code] accumulation to active unpaused frames so pausing or alt-tabbing mid-test never skews results, fixed suite count display, and auto-skipped [code]EffectRes[/code] in suite mode while launcher DRS/[code]DecoupledWorldScale[/code] is active.
+[/list]
+
 [h2]Changelog - v5.1.0.0 (Targeted Throttling, Half-Res Shaders, Boss Preloading &amp; Built-In A/B Test)[/h2]
 [list]
 [*][b]Targeted Bottleneck Throttling ([code]TargetedThrottleSystem[/code], [code]/uo targeted[/code], [code]/uo hotspots[/code]):[/b] Evaluates 6 cosmetic buckets ([code]Dust[/code], [code]ModParticles[/code], [code]Parallax[/code], [code]Afterimages[/code], [code]DebuffFx[/code], [code]Gore[/code]) at 4 Hz using live entity/particle/trail/fill-rate pressure and CPU timing. When FPS dips, only the #1/#2 hottest cosmetic bucket steps down extra tiers while cool/idle buckets stay protected at higher visual quality.
