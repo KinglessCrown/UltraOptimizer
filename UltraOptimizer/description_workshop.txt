@@ -14,6 +14,12 @@ UltraOptimizer is engineered to keep heavy modded Terraria playable and stable o
 [*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (39 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
 [/list]
 
+[h2]Changelog - v5.0.4.9 (Final Audit Polish)[/h2]
+[list]
+[*][b]Exact Linear Own Weapon Visibility (1-99%):[/b] Fixed triple opacity compounding ([code]lightColor[/code] + [code]proj.alpha[/code] + [code]Main.EntitySpriteDraw[/code]) so setting 50% renders at exact 50% opacity across vanilla and modded projectiles (including [code]PreDrawExtras[/code] whips/chains and [code]PostDraw[/code] glowmasks), with strict zero-bleed guards whenever projectiles are skipped.
+[*][b]Complete Off-Screen Worm Culling:[/b] Added explicit Eater of Worlds body/tail support ([code]realLife == -1[/code]) and a deferred priority-950 [code]NPCLoader.PostDraw[/code] glowmask skip for culled off-screen worm segments (Destroyer, Devourer of Gods, Thanatos, Astrum Deus, etc.) while keeping 100% of on-screen segments and heads visible.
+[/list]
+
 [h2]Changelog - v5.0.4.8 (Streamlined Configs &amp; Full Wiring Audit)[/h2]
 [list]
 [*][b]Removed Duplicate Player Projectile Settings:[/b] Removed redundant [code]ProjectileVisibility[/code] and [code]ProjectileFilterBossOnly[/code] (which overlapped with [code]HideOtherPlayerProjectiles[/code] and [code]OwnWeaponVisibility[/code] and risked hiding boss attacks on [code]None[/code]). Quick Setup now cleanly exposes [b]Own Weapon Visibility (%)[/b] ([code]/uo ownvis 0-100[/code]) and [b]Hide Other Players' Weapons &amp; FX[/b] ([code]/uo otherproj[/code]).

@@ -393,6 +393,8 @@ namespace UltraOptimizer.Globals
 
         private static bool MarkDrawSkipped(Projectile projectile)
         {
+            if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
+                RestoreOwnWeaponDrawState(projectile);
             int who = projectile.whoAmI;
             uint[] skipped = _projSkippedFrame;
             if ((uint)who < (uint)skipped.Length)
@@ -601,6 +603,16 @@ namespace UltraOptimizer.Globals
                 }
             }
 
+            if (ownVis > 0 && ownVis < 100 && IsOwnWeaponProjectile(projectile))
+            {
+                if (OptimizerCache.OwnWeaponEntityDrawHooksActive)
+                    OptimizerCache.ActiveOwnWeaponDrawAlpha = ownVis * 0.01f;
+            }
+            else if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
+            {
+                RestoreOwnWeaponDrawState(null);
+            }
+
             return true;
         }
 
@@ -620,6 +632,8 @@ namespace UltraOptimizer.Globals
                 hostileCap == 0 &&
                 trailKeepLen == 0)
             {
+                if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
+                    RestoreOwnWeaponDrawState(null);
                 return true;
             }
 
@@ -747,16 +761,28 @@ namespace UltraOptimizer.Globals
                 }
             }
 
-            // 5. Player's Own Weapon Visibility slider (1..99% smooth fade across vanilla + modded weapons)
+            // 5. Player's Own Weapon Visibility slider (1..99% exact linear 1x fade across vanilla + modded weapons)
             if (ownVis > 0 && ownVis < 100 && IsOwnWeaponProjectile(projectile))
             {
                 float scale = ownVis * 0.01f;
-                lightColor *= scale;
+                if (OptimizerCache.OwnWeaponEntityDrawHooksActive)
+                {
+                    // Exact 1x alpha scaling via EntitySpriteDraw hooks (no double/triple lightColor+alpha compounding)
+                    OptimizerCache.ActiveOwnWeaponDrawAlpha = scale;
+                }
+                else
+                {
+                    // Fallback if EntitySpriteDraw hooks are unavailable
+                    lightColor *= scale;
+                    RestoreOwnWeaponDrawState(null);
+                    _fadedOwnProjIndex = projectile.whoAmI;
+                    _fadedOwnProjOrigAlpha = projectile.alpha;
+                    projectile.alpha = Math.Clamp(255 - (int)((255 - _fadedOwnProjOrigAlpha) * scale), 0, 255);
+                }
+            }
+            else if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
+            {
                 RestoreOwnWeaponDrawState(null);
-                _fadedOwnProjIndex = projectile.whoAmI;
-                _fadedOwnProjOrigAlpha = projectile.alpha;
-                projectile.alpha = Math.Clamp(255 - (int)((255 - _fadedOwnProjOrigAlpha) * scale), 0, 255);
-                OptimizerCache.ActiveOwnWeaponDrawAlpha = scale;
             }
 
             return true;

@@ -5,16 +5,22 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MonoMod.RuntimeDetour;
 using Terraria;
+using Terraria.Graphics;
+using Terraria.ID;
 using Terraria.ModLoader;
 
 namespace UltraOptimizer.Systems
 {
     /// <summary>
-    /// Hardware- &amp; profile-connected GPU afterimage reducer and CPU debuff-effect throttler:
+    /// Hardware- &amp; profile-connected GPU afterimage reducer, off-screen worm segment culler,
+    /// and CPU debuff-effect throttler:
     /// - Throttles purely visual NPCLoader.DrawEffects(NPC, ref Color) on regular non-boss enemies
     ///   (never affects debuff damage or boss visuals). Under MobilePerfSuite, defers hook attach to the
     ///   first Main Thread world tick at priority 950 so EntityHookDispatchPatch (priority 903) keeps
     ///   its full flattened NPC dispatch table with zero conflict.
+    /// - Culls strictly off-screen worm boss body/tail segments (including Eater of Worlds, Destroyer,
+    ///   Devourer of Gods, Thanatos, etc.) in NPCLoader.PreDraw and skips their NPCLoader.PostDraw
+    ///   glowmasks while keeping 100% of on-screen segments, worm heads, and boss limbs visible.
     /// - Reduces redundant projectile afterimage draws in CalamityMod's CalamityUtils.DrawAfterimagesCentered
     ///   and DrawAfterimagesFromEdge while always keeping the main projectile sprite 100% visible.
     /// </summary>
@@ -24,6 +30,8 @@ namespace UltraOptimizer.Systems
         private delegate void HookNpcDrawEffects(OrigNpcDrawEffects orig, NPC npc, ref Color drawColor);
         private delegate bool OrigNpcPreDraw(NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor);
         private delegate bool HookNpcPreDraw(OrigNpcPreDraw orig, NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor);
+        private delegate void OrigNpcPostDraw(NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor);
+        private delegate void HookNpcPostDraw(OrigNpcPostDraw orig, NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor);
 
         private delegate void OrigDrawAfterimagesCentered(
             Projectile proj,
@@ -62,10 +70,13 @@ namespace UltraOptimizer.Systems
         private static readonly List<Hook> _hooks = new();
         private static Hook _npcDrawEffectsHook;
         private static Hook _npcWormPreDrawHook;
+        private static Hook _npcWormPostDrawHook;
         private static bool _pendingNpcDrawEffectsAttach;
 
         // 0 = unknown, 1 = cullable off-screen worm body/tail segment, 2 = never cull (head/limb/normal)
         private static byte[] _wormSegmentCullCache = Array.Empty<byte>();
+        private static uint[] _npcWormCulledFrame = Array.Empty<uint>();
+        private static uint _npcDrawFrameId = 1u;
 
         private static readonly string[] WormBodyIncludeTokens = { "Body", "Tail", "Segment" };
         private static readonly string[] WormBodyExcludeTokens =
@@ -87,6 +98,8 @@ namespace UltraOptimizer.Systems
 
             OptimizerCache.DetectLoadedMods();
             _wormSegmentCullCache = NPCLoader.NPCCount > 0 ? new byte[NPCLoader.NPCCount] : Array.Empty<byte>();
+            _npcWormCulledFrame = new uint[Math.Max(Main.maxNPCs + 1, 201)];
+            _npcDrawFrameId = 1u;
 
             int afterimageHooks = SetupCalamityAfterimageGuards();
 
@@ -106,9 +119,26 @@ namespace UltraOptimizer.Systems
             {
                 string npcState = _pendingNpcDrawEffectsAttach
                     ? "deferred(priority950)"
-                    : $"debuff={_npcDrawEffectsHook != null},wormCull={_npcWormPreDrawHook != null}";
+                    : $"debuff={_npcDrawEffectsHook != null},wormCull={_npcWormPreDrawHook != null},wormPostSkip={_npcWormPostDrawHook != null}";
                 Mod.Logger.Info(
                     $"AfterimageAndDebuffOpt: active (calamityAfterimages={afterimageHooks}, npcHooks={npcState}).");
+            }
+        }
+
+        public override void ModifyTransformMatrix(ref SpriteViewMatrix Transform)
+        {
+            if (Main.dedServ)
+                return;
+
+            unchecked
+            {
+                _npcDrawFrameId++;
+                if (_npcDrawFrameId == 0u)
+                {
+                    if (_npcWormCulledFrame.Length > 0)
+                        Array.Clear(_npcWormCulledFrame, 0, _npcWormCulledFrame.Length);
+                    _npcDrawFrameId = 1u;
+                }
             }
         }
 
@@ -171,6 +201,29 @@ namespace UltraOptimizer.Systems
                     _npcWormPreDrawHook = null;
                 }
             }
+
+            if (_npcWormPostDrawHook == null)
+            {
+                try
+                {
+                    MethodInfo postDraw = typeof(NPCLoader).GetMethod(
+                        "PostDraw",
+                        BindingFlags.Static | BindingFlags.Public,
+                        null,
+                        new[] { typeof(NPC), typeof(SpriteBatch), typeof(Vector2), typeof(Color) },
+                        null);
+                    if (postDraw != null && postDraw.ReturnType == typeof(void))
+                    {
+                        var order = new DetourConfig("UltraOptimizer.OffscreenWormSegmentPostSkip", priority: 950);
+                        _npcWormPostDrawHook = new Hook(postDraw, (HookNpcPostDraw)OnNpcPostDrawWormSkip, order);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Mod.Logger.Warn($"AfterimageAndDebuffOpt NPCLoader.PostDraw worm-skip hook skipped: {ex.Message}");
+                    _npcWormPostDrawHook = null;
+                }
+            }
         }
 
         internal static bool IsOffscreenCullableWormBody(NPC npc)
@@ -178,10 +231,18 @@ namespace UltraOptimizer.Systems
             if (npc == null || npc.boss || npc.IsABestiaryIconDummy)
                 return false;
 
+            int type = npc.type;
+            if (type == NPCID.EaterofWorldsBody ||
+                type == NPCID.EaterofWorldsTail ||
+                type == NPCID.TheDestroyerBody ||
+                type == NPCID.TheDestroyerTail)
+            {
+                return true;
+            }
+
             if (npc.realLife < 0 || npc.realLife == npc.whoAmI)
                 return false;
 
-            int type = npc.type;
             byte[] cache = _wormSegmentCullCache;
             if ((uint)type < (uint)cache.Length)
             {
@@ -231,7 +292,7 @@ namespace UltraOptimizer.Systems
                 !Main.gameMenu &&
                 IsOffscreenCullableWormBody(npc))
             {
-                // Generous +180px safety margin outside visible screen so on-screen segments NEVER pop in
+                // Generous safety margin outside visible screen so on-screen segments NEVER pop in
                 float x = npc.position.X;
                 float y = npc.position.Y;
                 if (x + npc.width < OptimizerCache.NpcMinX ||
@@ -239,11 +300,30 @@ namespace UltraOptimizer.Systems
                     y + npc.height < OptimizerCache.NpcMinY ||
                     y > OptimizerCache.NpcMaxY)
                 {
+                    int who = npc.whoAmI;
+                    uint[] culled = _npcWormCulledFrame;
+                    if ((uint)who < (uint)culled.Length)
+                        culled[who] = _npcDrawFrameId;
                     return false;
                 }
             }
 
             return orig(npc, spriteBatch, screenPos, drawColor);
+        }
+
+        private static void OnNpcPostDrawWormSkip(OrigNpcPostDraw orig, NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        {
+            if (npc != null &&
+                OptimizerCache.ActiveWormSegmentCull &&
+                !Main.gameMenu)
+            {
+                int who = npc.whoAmI;
+                uint[] culled = _npcWormCulledFrame;
+                if ((uint)who < (uint)culled.Length && culled[who] == _npcDrawFrameId)
+                    return;
+            }
+
+            orig(npc, spriteBatch, screenPos, drawColor);
         }
 
         private static void OnNpcDrawEffects(OrigNpcDrawEffects orig, NPC npc, ref Color drawColor)
@@ -398,6 +478,16 @@ namespace UltraOptimizer.Systems
             orig(proj, mode, lightColor, texture);
         }
 
+        public override void OnWorldUnload()
+        {
+            if (Main.dedServ)
+                return;
+
+            if (_npcWormCulledFrame.Length > 0)
+                Array.Clear(_npcWormCulledFrame, 0, _npcWormCulledFrame.Length);
+            _npcDrawFrameId = 1u;
+        }
+
         public override void Unload()
         {
             _pendingNpcDrawEffectsAttach = false;
@@ -411,7 +501,14 @@ namespace UltraOptimizer.Systems
                 try { _npcWormPreDrawHook.Dispose(); } catch { }
                 _npcWormPreDrawHook = null;
             }
+            if (_npcWormPostDrawHook != null)
+            {
+                try { _npcWormPostDrawHook.Dispose(); } catch { }
+                _npcWormPostDrawHook = null;
+            }
             _wormSegmentCullCache = Array.Empty<byte>();
+            _npcWormCulledFrame = Array.Empty<uint>();
+            _npcDrawFrameId = 1u;
 
             for (int i = 0; i < _hooks.Count; i++)
             {

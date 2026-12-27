@@ -169,6 +169,7 @@ namespace UltraOptimizer
         public static bool HideOtherPlayerProjectiles = false;
         public static int OwnWeaponVisibility = 100;
         public static float ActiveOwnWeaponDrawAlpha = 1f;
+        public static bool OwnWeaponEntityDrawHooksActive;
         public static bool DisableScreenshake = true;
         public static LightingOverrideMode LightingOverride = LightingOverrideMode.Auto;
         public static float LightingBrightness = 1f;
@@ -307,7 +308,6 @@ namespace UltraOptimizer
 
         public static bool ShouldApplyBossAddLightGuard => CullOffscreenBossLighting && IsBossStormRuntimeActive;
         public static bool ShouldApplyBossSoundThrottle => ThrottleBossSoundSpam && IsBossStormRuntimeActive;
-        public static bool ShouldUseHideDustSpawnGuard => HideDust != HideDustMode.Off && IsBossStormProfileEligible;
         public static bool ShouldUseMobileDustGuard =>
             IsBossStormProfileEligible &&
             (HideDust != HideDustMode.Off ||
@@ -1001,7 +1001,6 @@ namespace UltraOptimizer
             ShouldCooperateWithMobilePerf && (MobilePerfHotLoopPooling || MobilePerfTileBatching);
         public static bool ShouldYieldTextHooks => (AutoYieldToOtherOptimizers && HasPerformanceFixes) || ShouldYieldMobilePerfText;
         public static bool ShouldYieldBackgroundDisable => AutoYieldToOtherOptimizers && HasHighFpsSupport && IsHighFpsMotionSmoothingActive();
-        public static bool ShouldRespectMobileThermalDustBudget => ShouldCooperateWithMobilePerf && MobilePerfThermalStepDown;
         public static bool ShouldYieldPocketCalamityMetaballs => CooperateWithMobilePerfSuite && HasPocketCalamityBossPatch;
         public static bool ShouldYieldMobilePerfModPack => ShouldCooperateWithMobilePerf && MobilePerfModPackFixes;
         public static bool ShouldYieldMobilePerfLuminance => ShouldYieldMobilePerfHotLoop;
@@ -2579,6 +2578,7 @@ namespace UltraOptimizer
             HideOtherPlayerProjectiles = false;
             OwnWeaponVisibility = 100;
             ActiveOwnWeaponDrawAlpha = 1f;
+            OwnWeaponEntityDrawHooksActive = false;
             DisableScreenshake = true;
             LightingOverride = LightingOverrideMode.Auto;
             LightingBrightness = 1f;

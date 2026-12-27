@@ -447,6 +447,8 @@ namespace UltraOptimizer.Systems
                  OptimizerCache.OwnWeaponVisibility == 0) &&
                 global::UltraOptimizer.Globals.OptimizerGlobalProjectile.WasDrawSkippedThisFrame(projectile.whoAmI))
             {
+                if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
+                    global::UltraOptimizer.Globals.OptimizerGlobalProjectile.RestoreOwnWeaponDrawState(projectile);
                 return;
             }
 
@@ -454,7 +456,10 @@ namespace UltraOptimizer.Systems
             {
                 try
                 {
-                    orig(projectile, lightColor * OptimizerCache.ActiveOwnWeaponDrawAlpha);
+                    Color postColor = OptimizerCache.OwnWeaponEntityDrawHooksActive
+                        ? lightColor
+                        : lightColor * OptimizerCache.ActiveOwnWeaponDrawAlpha;
+                    orig(projectile, postColor);
                 }
                 finally
                 {
@@ -965,6 +970,7 @@ namespace UltraOptimizer.Systems
                 Mod.Logger.Warn($"DrawOpt EntitySpriteDraw(DrawData) own-weapon fade hook skipped: {ex.Message}");
             }
 
+            OptimizerCache.OwnWeaponEntityDrawHooksActive = hooked > 0;
             if (hooked > 0)
                 Mod.Logger.Info($"DrawOpt: OwnWeaponVisibility EntitySpriteDraw hooks active ({hooked}/3).");
         }
@@ -1407,6 +1413,7 @@ namespace UltraOptimizer.Systems
             }
             _ownWeaponEntityDrawAttachAttempted = false;
             OptimizerCache.ActiveOwnWeaponDrawAlpha = 1f;
+            OptimizerCache.OwnWeaponEntityDrawHooksActive = false;
 
             if (_otherPlayerAudioHook != null)
             {

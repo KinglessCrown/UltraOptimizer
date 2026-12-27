@@ -1,7 +1,15 @@
-UltraOptimizer v5.0.4.8 - Clean Configs, Wiring Audit & Combat Clarity Update
+UltraOptimizer v5.0.4.9 - Final Audit Polish, Exact Linear Weapon Fade & Worm PostDraw Skip
 Client-side FPS, frame-pacing, and boss optimizer for Android, iOS, and PC.
 
 Features:
+- Final Deep Audit Polish (v5.0.4.9):
+  - Fixed OwnWeaponVisibility 1-99% linear opacity (eliminated triple lightColor
+    + proj.alpha + EntitySpriteDraw compounding so 50% renders at exact 50%
+    opacity, plus fade support in PreDrawExtras and zero bleed onto skipped or
+    boss projectiles).
+  - Upgraded off-screen worm boss culling to also cover Eater of Worlds body/tail
+    segments (realLife == -1) and skip NPCLoader.PostDraw glowmasks on culled
+    off-screen segments via deferred priority-950 hook.
 - Streamlined Configs & Full Wiring Audit (v5.0.4.8):
   - Removed duplicate ProjectileVisibility / ProjectileFilterBossOnly configs
     (replaced cleanly by OwnWeaponVisibility 0-100% + HideOtherPlayerProjectiles
