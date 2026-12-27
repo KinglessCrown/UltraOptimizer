@@ -1,0 +1,1151 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq.Expressions;
+using System.Reflection;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Terraria;
+using Terraria.DataStructures;
+using Terraria.ModLoader;
+
+namespace UltraOptimizer.Systems
+{
+    /// <summary>
+    /// Deep 100% visually lossless client-side optimizer for InfernumMode (companion to InfernumOptimizerSystem;
+    /// zero overlap with tML-Pocket-Patches InfernumPerfPatch: never touches FilterCaptureDetourManager or PrimitiveBatchingSystem):
+    /// 1. WaterScene &amp; DrawerManager.PrepareDrawerTargets lossless idle skip: fixes WaterScene inheriting
+    ///    ShouldDrawThisFrame => true (eliminates full-screen RT + Voronoi shader + SetRenderTargets(null) x2 every frame!).
+    /// 2. DrawCherishedSealocketHook.PrepareSealocketTarget &amp; DrawForcefields lossless idle skip (preserving
+    ///    CalShadowHexesPlayer.DrawAllHexes): eliminates full-screen RT + full-screen additive blit every frame when inactive.
+    /// 3. ShadowIllusionDrawSystem.PrepareShadowTargets lossless idle skip: eliminates full-screen RT + 2x 1000-proj
+    ///    GlobalProjectile enumerations every frame when no ShadowIllusion/EyeOfMadnessProj/ShadowTendril exist.
+    /// 4. TileLightingSystem.UpdateUI &amp; LargeLumenylCrystal.DefineCrystalDrawers lossless cache/throttle: eliminates
+    ///    32,000 tile lookups/frame (even on Main Menu!) and 7,500-tile scans outside Abyss.
+    /// 5. AEWShadowFormDrawSystem.WhatTheFuck &amp; ScreenOverlaysSystem (DrawAboveWaterProjectiles,
+    ///    DrawSpecializedProjectileGroups, DrawCulledProjectiles) lossless idle skips: eliminates 5+ idle SpriteBatch
+    ///    flushes, shader binds, and per-frame LINQ/List allocations while preserving exact BlendState.AlphaBlend restore.
+    /// 6. FluidSimulatorManagementSystem.UpdateFields leak fix: stops permanent 14-RT-swap/frame RGBA32F GPU leak
+    ///    after fighting Supreme Calamitas once (FireDrawer.ShouldUpdate is never reset upstream).
+    /// 7. HellLavaBackgroundSystem.DrawSpecialLava bug fix: upstream uses `>= 0f` instead of `> 0f`, allocating
+    ///    100+ LINQ .ToList()s and drawing invisible double-lava quads every frame in Underworld.
+    /// 100% iOS/Android AOT-safe (PreferInterpretedExpressions).
+    /// </summary>
+    public class InfernumDeepOptimizerSystem : ModSystem
+    {
+        // 1. WaterScene & DrawerManager
+        private static object _waterSceneInstance;
+        private static Type _waterSceneType;
+        private static Func<bool> _getWaterMetaballShouldRender;
+        private static Action _clearDrawerBridge;
+
+        // 2. DrawCherishedSealocketHook
+        private static Func<Player, string, float> _getInfernumPlayerFloat;
+        private static Action<Player> _drawCalShadowHexes;
+        private static uint _sealocketScanTick = uint.MaxValue;
+        private static bool _anyForcefieldActive;
+
+        // 3. ShadowIllusionDrawSystem (EntityCensus bitmask)
+        private static ulong _shadowProjFlag;
+        private static Action<bool> _setShadowProjsExist;
+        private static Func<bool> _getShadowProjsExist;
+
+        // 4. TileLightingSystem & LargeLumenylCrystal
+        private static int _lumenylTileType = -1;
+        private static int _lastTileScanX = int.MinValue;
+        private static int _lastTileScanY = int.MinValue;
+        private static uint _lastTileScanTick = uint.MaxValue;
+        private static bool _hadLumenylInRange;
+        private static Func<int> _getCrystalCacheCount;
+        private static int _lastCrystalScanX = int.MinValue;
+        private static int _lastCrystalScanY = int.MinValue;
+        private static uint _lastCrystalScanTick = uint.MaxValue;
+
+        // 5 & 6. AEWShadowFormDrawSystem & ScreenOverlaysSystem (EntityCensus bitmasks)
+        private static ulong _aewHeadNpcFlag;
+        private static Func<int> _getTopOfBlurCount;
+        private static Func<int> _getTopOfBlurAddCount;
+        private static Func<int> _getAewEyesCount;
+        private static Func<int> _getColosseumPortalCount;
+        private static ulong _aboveWaterProjFlag;
+        private static ulong _specializedProjFlag;
+        private static ulong _screenCullProjFlag;
+
+        // 7. FluidSimulatorManagementSystem (SCal permanent RGBA32F leak fix)
+        private static int _scalNpcType = -1;
+
+        // 8. HellLavaBackgroundSystem (>= 0f bug fix, zero-alloc generic ValueCollection scan)
+        private static Func<object, bool> _hasPositiveHellLava;
+        private static Action _clearHellLavaBridge;
+        private static Func<float> _getSignusBgIntensity;
+
+        public override bool IsLoadingEnabled(Mod mod)
+        {
+            return !Main.dedServ && ModLoader.HasMod("InfernumMode");
+        }
+
+        public override void PostSetupContent()
+        {
+            if (Main.dedServ)
+                return;
+
+            OptimizerCache.DetectLoadedMods();
+
+            if (!ModLoader.TryGetMod("InfernumMode", out Mod infMod) || infMod.Code == null)
+                return;
+
+            Assembly infAsm = infMod.Code;
+            int hooked = 0;
+
+            hooked += SetupWaterSceneAndDrawerSkip(infAsm);
+            hooked += SetupSealocketSkip(infAsm);
+            hooked += SetupShadowIllusionSkip(infMod, infAsm);
+            hooked += SetupTileLightingAndCrystalThrottle(infAsm);
+            hooked += SetupAewAndScreenOverlaySkips(infMod, infAsm);
+            hooked += SetupFluidSimLeakFix(infAsm);
+            hooked += SetupHellLavaBugFix(infAsm);
+
+            if (hooked > 0)
+            {
+                Mod.Logger.Info($"InfernumDeepOpt: active ({hooked} lossless hook(s)).");
+            }
+        }
+
+        // =====================================================================
+        // 1. WaterScene & DrawerManager.PrepareDrawerTargets lossless idle skip
+        // =====================================================================
+        private int SetupWaterSceneAndDrawerSkip(Assembly infAsm)
+        {
+            int hooked = 0;
+            const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+            Type waterSceneType = infAsm.GetType("InfernumMode.Common.Graphics.Drawers.SceneDrawers.WaterScene");
+
+            try
+            {
+                Type baseSceneType = infAsm.GetType("InfernumMode.Common.Graphics.Drawers.SceneDrawers.BaseSceneDrawSystem");
+                Type waterMbType = infAsm.GetType("InfernumMode.Common.Graphics.Metaballs.WaterMetaball");
+                if (baseSceneType != null && waterSceneType != null && waterMbType != null)
+                {
+                    MethodInfo getShouldDraw = baseSceneType.GetProperty("ShouldDrawThisFrame", iFlags)?.GetGetMethod(true);
+                    PropertyInfo shouldRenderProp = waterMbType.GetProperty("ShouldRender", iFlags);
+                    MethodInfo getInst = typeof(ModContent).GetMethod(
+                        "GetInstance", BindingFlags.Static | BindingFlags.Public, null, Type.EmptyTypes, null);
+
+                    if (getShouldDraw != null && shouldRenderProp != null && getInst != null)
+                    {
+                        MethodInfo closedGet = getInst.MakeGenericMethod(waterMbType);
+                        ParameterExpression mbVar = Expression.Variable(waterMbType, "mb");
+                        _getWaterMetaballShouldRender = Expression.Lambda<Func<bool>>(
+                            Expression.Block(
+                                new[] { mbVar },
+                                Expression.Assign(mbVar, Expression.Call(closedGet)),
+                                Expression.Condition(
+                                    Expression.ReferenceEqual(mbVar, Expression.Constant(null, waterMbType)),
+                                    Expression.Constant(false),
+                                    Expression.Property(mbVar, shouldRenderProp))))
+                            .Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                        _waterSceneType = waterSceneType;
+                        MonoModHooks.Add(getShouldDraw, (Func<Func<object, bool>, object, bool>)OnSceneShouldDrawThisFrame);
+                        hooked++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt WaterScene skip failed: {ex.Message}");
+            }
+
+            try
+            {
+                Type mgrType = infAsm.GetType("InfernumMode.Common.Graphics.Drawers.DrawerManager");
+                Type npcBase = infAsm.GetType("InfernumMode.Common.Graphics.Drawers.BaseNPCDrawerSystem")
+                    ?? FindTypeByName(infAsm, "BaseNPCDrawerSystem");
+                Type sceneBase = infAsm.GetType("InfernumMode.Common.Graphics.Drawers.SceneDrawers.BaseSceneDrawSystem");
+                if (mgrType != null && npcBase != null && sceneBase != null)
+                {
+                    FieldInfo npcList = mgrType.GetField("NPCDrawers", sFlags);
+                    FieldInfo sceneList = mgrType.GetField("SceneDrawers", sFlags);
+
+                    // Resolve the exact WaterScene instance stored inside DrawerManager.SceneDrawers
+                    if (waterSceneType != null && sceneList != null && sceneList.GetValue(null) is IList liveScenes)
+                    {
+                        for (int i = 0; i < liveScenes.Count; i++)
+                        {
+                            object sd = liveScenes[i];
+                            if (sd != null && sd.GetType() == waterSceneType)
+                            {
+                                _waterSceneInstance = sd;
+                                break;
+                            }
+                        }
+                    }
+
+                    MethodInfo prepMethod = mgrType.GetMethod(
+                        "PrepareDrawerTargets",
+                        iFlags | BindingFlags.DeclaredOnly,
+                        null,
+                        new[] { typeof(GameTime) },
+                        null);
+
+                    if (npcList != null && sceneList != null && prepMethod != null)
+                    {
+                        Type bridgeType = typeof(DrawerManagerBridge<,>).MakeGenericType(npcBase, sceneBase);
+                        MethodInfo initMethod = bridgeType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
+                        MethodInfo clearMethod = bridgeType.GetMethod("Clear", BindingFlags.Static | BindingFlags.Public);
+                        MethodInfo hookMethod = bridgeType.GetMethod("OnPrepareDrawerTargets", BindingFlags.Static | BindingFlags.Public);
+
+                        if (initMethod != null && hookMethod != null &&
+                            (bool)initMethod.Invoke(null, new object[] { npcList, sceneList }))
+                        {
+                            if (clearMethod != null)
+                                _clearDrawerBridge = (Action)Delegate.CreateDelegate(typeof(Action), clearMethod);
+
+                            MonoModHooks.Add(
+                                prepMethod,
+                                (Action<Action<object, GameTime>, object, GameTime>)
+                                    Delegate.CreateDelegate(typeof(Action<Action<object, GameTime>, object, GameTime>), hookMethod));
+                            hooked++;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt DrawerManager skip failed: {ex.Message}");
+            }
+
+            return hooked;
+        }
+
+        private static bool OnSceneShouldDrawThisFrame(Func<object, bool> orig, object self)
+        {
+            if (OptimizerCache.ConfigLoaded && self != null && _getWaterMetaballShouldRender != null)
+            {
+                bool isWaterScene = _waterSceneInstance != null
+                    ? ReferenceEquals(self, _waterSceneInstance)
+                    : (_waterSceneType != null && self.GetType() == _waterSceneType);
+                if (isWaterScene)
+                {
+                    if (_waterSceneInstance == null)
+                        _waterSceneInstance = self;
+                    return _getWaterMetaballShouldRender();
+                }
+            }
+
+            return orig(self);
+        }
+
+        // =====================================================================
+        // 2. DrawCherishedSealocketHook lossless idle skip
+        // =====================================================================
+        private int SetupSealocketSkip(Assembly infAsm)
+        {
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+                Type hookType = infAsm.GetType("InfernumMode.Core.ILEditingStuff.DrawCherishedSealocketHook");
+                Type infPlayerType = infAsm.GetType("InfernumMode.Core.GlobalInstances.Players.InfernumPlayer");
+                Type hexPlayerType = infAsm.GetType("InfernumMode.Core.GlobalInstances.Players.CalShadowHexesPlayer");
+                if (hookType == null || infPlayerType == null || hexPlayerType == null)
+                    return 0;
+
+                MethodInfo prepTarget = hookType.GetMethod(
+                    "PrepareSealocketTarget", sFlags, null, new[] { typeof(On_Main.orig_CheckMonoliths) }, null);
+                MethodInfo drawFields = hookType.GetMethod(
+                    "DrawForcefields", iFlags | BindingFlags.DeclaredOnly, null,
+                    new[] { typeof(On_Main.orig_DrawInfernoRings), typeof(Main) }, null);
+                MethodInfo drawHexes = hexPlayerType.GetMethod("DrawAllHexes", iFlags, null, Type.EmptyTypes, null);
+
+                MethodInfo getValGeneric = null;
+                MethodInfo[] ipMethods = infPlayerType.GetMethods(iFlags);
+                for (int i = 0; i < ipMethods.Length; i++)
+                {
+                    if (ipMethods[i].Name == "GetValue" && ipMethods[i].IsGenericMethodDefinition &&
+                        ipMethods[i].GetParameters().Length == 1 && ipMethods[i].GetParameters()[0].ParameterType == typeof(string))
+                    {
+                        getValGeneric = ipMethods[i];
+                        break;
+                    }
+                }
+
+                MethodInfo getModPlayerGeneric = typeof(Player).GetMethod(
+                    "GetModPlayer", BindingFlags.Instance | BindingFlags.Public, null, Type.EmptyTypes, null);
+
+                if (prepTarget == null || drawFields == null || drawHexes == null || getValGeneric == null || getModPlayerGeneric == null)
+                    return 0;
+
+                // Compile (Player p, string key) => p.GetModPlayer<InfernumPlayer>().GetValue<float>(key)
+                MethodInfo getInfPlayer = getModPlayerGeneric.MakeGenericMethod(infPlayerType);
+                MethodInfo getFloatVal = getValGeneric.MakeGenericMethod(typeof(float));
+                ParameterExpression pParam = Expression.Parameter(typeof(Player), "p");
+                ParameterExpression keyParam = Expression.Parameter(typeof(string), "k");
+                ParameterExpression ipVar = Expression.Variable(infPlayerType, "ip");
+                _getInfernumPlayerFloat = Expression.Lambda<Func<Player, string, float>>(
+                    Expression.Block(
+                        new[] { ipVar },
+                        Expression.Assign(ipVar, Expression.Call(pParam, getInfPlayer)),
+                        Expression.Condition(
+                            Expression.ReferenceEqual(ipVar, Expression.Constant(null, infPlayerType)),
+                            Expression.Constant(0f),
+                            Expression.Call(ipVar, getFloatVal, keyParam))),
+                    pParam, keyParam).Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                // Compile (Player p) => p.GetModPlayer<CalShadowHexesPlayer>()?.DrawAllHexes()
+                MethodInfo getHexPlayer = getModPlayerGeneric.MakeGenericMethod(hexPlayerType);
+                ParameterExpression hpVar = Expression.Variable(hexPlayerType, "hp");
+                _drawCalShadowHexes = Expression.Lambda<Action<Player>>(
+                    Expression.Block(
+                        new[] { hpVar },
+                        Expression.Assign(hpVar, Expression.Call(pParam, getHexPlayer)),
+                        Expression.IfThen(
+                            Expression.ReferenceNotEqual(hpVar, Expression.Constant(null, hexPlayerType)),
+                            Expression.Call(hpVar, drawHexes))),
+                    pParam).Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                MonoModHooks.Add(
+                    prepTarget,
+                    (Action<Action<On_Main.orig_CheckMonoliths>, On_Main.orig_CheckMonoliths>)OnPrepareSealocketTarget);
+                MonoModHooks.Add(
+                    drawFields,
+                    (Action<Action<object, On_Main.orig_DrawInfernoRings, Main>, object, On_Main.orig_DrawInfernoRings, Main>)OnDrawForcefields);
+                return 2;
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt Sealocket skip failed: {ex.Message}");
+                return 0;
+            }
+        }
+
+        private static bool HasAnyForcefieldActive()
+        {
+            uint tick = Main.GameUpdateCount;
+            if (tick == _sealocketScanTick)
+                return _anyForcefieldActive;
+
+            _sealocketScanTick = tick;
+            bool found = false;
+            Player[] players = Main.player;
+            if (players != null && _getInfernumPlayerFloat != null)
+            {
+                int lim = Math.Min(Main.maxPlayers, players.Length);
+                for (int i = 0; i < lim; i++)
+                {
+                    Player p = players[i];
+                    if (p == null || !p.active || p.outOfRange || p.dead || p.ghost)
+                        continue;
+
+                    float seal = _getInfernumPlayerFloat(p, "SealocketForcefieldDissipationInterpolant");
+                    float brim = _getInfernumPlayerFloat(p, "BrimstoneCrescentForcefieldStrengthInterpolant");
+                    if ((seal > 0f && seal < 0.99f) || brim > 0f)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+
+            _anyForcefieldActive = found;
+            return found;
+        }
+
+        private static void OnPrepareSealocketTarget(
+            Action<On_Main.orig_CheckMonoliths> orig,
+            On_Main.orig_CheckMonoliths origMonoliths)
+        {
+            if (OptimizerCache.ConfigLoaded && !Main.gameMenu && !HasAnyForcefieldActive())
+            {
+                origMonoliths();
+                return;
+            }
+
+            orig(origMonoliths);
+        }
+
+        private static void OnDrawForcefields(
+            Action<object, On_Main.orig_DrawInfernoRings, Main> orig,
+            object self,
+            On_Main.orig_DrawInfernoRings origDrawRings,
+            Main main)
+        {
+            if (OptimizerCache.ConfigLoaded && !Main.gameMenu && !HasAnyForcefieldActive())
+            {
+                Player local = Main.LocalPlayer;
+                if (local != null && local.active)
+                    _drawCalShadowHexes?.Invoke(local);
+                origDrawRings(main);
+                return;
+            }
+
+            orig(self, origDrawRings, main);
+        }
+
+        // =====================================================================
+        // 3. ShadowIllusionDrawSystem.PrepareShadowTargets lossless idle skip
+        // =====================================================================
+        private int SetupShadowIllusionSkip(Mod infMod, Assembly infAsm)
+        {
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+
+                Type sysType = infAsm.GetType("InfernumMode.Common.Graphics.ScreenEffects.ShadowIllusionDrawSystem");
+                if (sysType == null)
+                    return 0;
+
+                PropertyInfo existProp = sysType.GetProperty("ShadowProjectilesExist", sFlags);
+                MethodInfo prepMethod = sysType.GetMethod("PrepareShadowTargets", sFlags, null, new[] { typeof(GameTime) }, null);
+                if (existProp == null || prepMethod == null)
+                    return 0;
+
+                int t1 = infMod.TryFind<ModProjectile>("ShadowIllusion", out ModProjectile p1) ? p1.Type : -1;
+                int t2 = infMod.TryFind<ModProjectile>("EyeOfMadnessProj", out ModProjectile p2) ? p2.Type : -1;
+                int t3 = infMod.TryFind<ModProjectile>("ShadowTendril", out ModProjectile p3) ? p3.Type : -1;
+
+                _shadowProjFlag = EntityCensusSystem.RegisterProjTypes(t1, t2, t3);
+                if (_shadowProjFlag == 0UL)
+                    return 0;
+
+                ParameterExpression b = Expression.Parameter(typeof(bool), "v");
+                _setShadowProjsExist = Expression.Lambda<Action<bool>>(
+                    Expression.Assign(Expression.Property(null, existProp), b), b)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                _getShadowProjsExist = Expression.Lambda<Func<bool>>(Expression.Property(null, existProp))
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                MonoModHooks.Add(prepMethod, (Action<Action<GameTime>, GameTime>)OnPrepareShadowTargets);
+                return 1;
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt ShadowIllusionDrawSystem skip failed: {ex.Message}");
+                return 0;
+            }
+        }
+
+        private static void OnPrepareShadowTargets(Action<GameTime> orig, GameTime gt)
+        {
+            if (OptimizerCache.ConfigLoaded && !Main.gameMenu && !EntityCensusSystem.HasProjFlag(_shadowProjFlag))
+            {
+                _setShadowProjsExist?.Invoke(false);
+                return;
+            }
+
+            orig(gt);
+        }
+
+        // =====================================================================
+        // 4. TileLightingSystem.UpdateUI (32,000 tiles/tick!) & LargeLumenylCrystal throttle
+        // =====================================================================
+        private int SetupTileLightingAndCrystalThrottle(Assembly infAsm)
+        {
+            int hooked = 0;
+            const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+            try
+            {
+                if (ModLoader.TryGetMod("CalamityMod", out Mod calMod) &&
+                    calMod.TryFind<ModTile>("LumenylCrystals", out ModTile lumTile))
+                {
+                    _lumenylTileType = lumTile.Type;
+                }
+
+                Type tlsType = infAsm.GetType("InfernumMode.Core.GlobalInstances.Systems.TileLightingSystem");
+                MethodInfo updateUi = tlsType?.GetMethod("UpdateUI", iFlags | BindingFlags.DeclaredOnly, null, new[] { typeof(GameTime) }, null);
+                if (updateUi != null && _lumenylTileType >= 0)
+                {
+                    MonoModHooks.Add(updateUi, (Action<Action<object, GameTime>, object, GameTime>)OnTileLightingUpdateUi);
+                    hooked++;
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt TileLightingSystem throttle skipped: {ex.Message}");
+            }
+
+            try
+            {
+                Type crystalType = infAsm.GetType("InfernumMode.Content.Tiles.Abyss.LargeLumenylCrystal");
+                FieldInfo cacheField = crystalType?.GetField("CrystalCache", sFlags);
+                MethodInfo defineMethod = crystalType?.GetMethod("DefineCrystalDrawers", sFlags, null, Type.EmptyTypes, null);
+                if (cacheField != null && defineMethod != null)
+                {
+                    _getCrystalCacheCount = CompileStaticCollectionCountGetter(cacheField);
+                    if (_getCrystalCacheCount != null)
+                    {
+                        MonoModHooks.Add(defineMethod, (Action<Action>)OnDefineCrystalDrawers);
+                        hooked++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt LargeLumenylCrystal throttle skipped: {ex.Message}");
+            }
+
+            return hooked;
+        }
+
+        private static void OnTileLightingUpdateUi(Action<object, GameTime> orig, object self, GameTime gameTime)
+        {
+            if (OptimizerCache.ConfigLoaded)
+            {
+                if (Main.gameMenu || _lumenylTileType < 0)
+                    return;
+
+                Player p = Main.LocalPlayer;
+                if (p == null || !p.active)
+                    return;
+
+                int px = (int)(p.Center.X * 0.0625f);
+                int py = (int)(p.Center.Y * 0.0625f);
+                uint tick = Main.GameUpdateCount;
+
+                // When last scan found NO LumenylCrystals nearby, only rescan every 45 ticks or >12 tiles moved
+                if (!_hadLumenylInRange &&
+                    _lastTileScanTick != uint.MaxValue &&
+                    (tick - _lastTileScanTick) < 45u &&
+                    Math.Abs(px - _lastTileScanX) <= 12 &&
+                    Math.Abs(py - _lastTileScanY) <= 12)
+                {
+                    return;
+                }
+
+                // Quick screen-bounds (+16 tile pad) presence probe before letting orig run its 320x100 scan
+                if (!_hadLumenylInRange || (tick - _lastTileScanTick) >= 15u ||
+                    Math.Abs(px - _lastTileScanX) > 8 || Math.Abs(py - _lastTileScanY) > 8)
+                {
+                    _lastTileScanTick = tick;
+                    _lastTileScanX = px;
+                    _lastTileScanY = py;
+                    _hadLumenylInRange = ProbeLumenylOnScreen();
+                    if (!_hadLumenylInRange)
+                        return;
+                }
+            }
+
+            orig(self, gameTime);
+        }
+
+        private static bool ProbeLumenylOnScreen()
+        {
+            int targetType = _lumenylTileType;
+            int minX = Math.Max(1, (int)(Main.screenPosition.X * 0.0625f) - 12);
+            int maxX = Math.Min(Main.maxTilesX - 2, (int)((Main.screenPosition.X + Main.screenWidth) * 0.0625f) + 12);
+            int minY = Math.Max(1, (int)(Main.screenPosition.Y * 0.0625f) - 12);
+            int maxY = Math.Min(Main.maxTilesY - 2, (int)((Main.screenPosition.Y + Main.screenHeight) * 0.0625f) + 12);
+
+            for (int x = minX; x <= maxX; x++)
+            {
+                for (int y = minY; y <= maxY; y++)
+                {
+                    Tile t = Main.tile[x, y];
+                    if (t.HasTile && t.TileType == targetType)
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void OnDefineCrystalDrawers(Action orig)
+        {
+            if (OptimizerCache.ConfigLoaded)
+            {
+                if (Main.gameMenu)
+                    return;
+
+                if (_getCrystalCacheCount != null && _getCrystalCacheCount() == 0)
+                {
+                    Player p = Main.LocalPlayer;
+                    int px = p != null ? (int)(p.Center.X * 0.0625f) : 0;
+                    int py = p != null ? (int)(p.Center.Y * 0.0625f) : 0;
+                    uint tick = Main.GameUpdateCount;
+
+                    if (_lastCrystalScanTick != uint.MaxValue &&
+                        (tick - _lastCrystalScanTick) < 60u &&
+                        Math.Abs(px - _lastCrystalScanX) <= 16 &&
+                        Math.Abs(py - _lastCrystalScanY) <= 16)
+                    {
+                        return;
+                    }
+
+                    _lastCrystalScanTick = tick;
+                    _lastCrystalScanX = px;
+                    _lastCrystalScanY = py;
+                }
+            }
+
+            orig();
+        }
+
+        // =====================================================================
+        // 5 & 6. AEWShadowFormDrawSystem & ScreenOverlaysSystem lossless idle skips
+        // =====================================================================
+        private int SetupAewAndScreenOverlaySkips(Mod infMod, Assembly infAsm)
+        {
+            int hooked = 0;
+            const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+            try
+            {
+                if (ModLoader.TryGetMod("CalamityMod", out Mod calMod) &&
+                    calMod.TryFind<ModNPC>("PrimordialWyrmHead", out ModNPC aewNpc))
+                {
+                    _aewHeadNpcFlag = EntityCensusSystem.RegisterNpcType(aewNpc.Type);
+                }
+
+                Type overlaysType = infAsm.GetType("InfernumMode.Core.GlobalInstances.Systems.ScreenOverlaysSystem");
+                Type aewType = infAsm.GetType("InfernumMode.Common.Graphics.ScreenEffects.AEWShadowFormDrawSystem");
+                Type portalType = infAsm.GetType("InfernumMode.Content.Tiles.Colosseum.ColosseumPortal");
+
+                Type iAboveWaterType = infAsm.GetType("InfernumMode.Common.Graphics.Interfaces.IAboveWaterProjectileDrawer")
+                    ?? FindTypeByName(infAsm, "IAboveWaterProjectileDrawer");
+                Type iSpecializedDrawType = infAsm.GetType("InfernumMode.Common.Graphics.Interfaces.ISpecializedDrawRegion")
+                    ?? FindTypeByName(infAsm, "ISpecializedDrawRegion");
+                Type iScreenCullType = infAsm.GetType("InfernumMode.Common.Graphics.Interfaces.IScreenCullDrawer")
+                    ?? FindTypeByName(infAsm, "IScreenCullDrawer");
+
+                if (iAboveWaterType != null) _aboveWaterProjFlag = EntityCensusSystem.RegisterProjAssignableTo(iAboveWaterType);
+                if (iSpecializedDrawType != null) _specializedProjFlag = EntityCensusSystem.RegisterProjAssignableTo(iSpecializedDrawType);
+                if (iScreenCullType != null) _screenCullProjFlag = EntityCensusSystem.RegisterProjAssignableTo(iScreenCullType);
+
+                if (overlaysType != null)
+                {
+                    PropertyInfo p1 = overlaysType.GetProperty("ThingsToDrawOnTopOfBlur", sFlags);
+                    PropertyInfo p2 = overlaysType.GetProperty("ThingsToDrawOnTopOfBlurAdditive", sFlags);
+                    if (p1 != null) _getTopOfBlurCount = CompileStaticPropCollectionCountGetter(p1);
+                    if (p2 != null) _getTopOfBlurAddCount = CompileStaticPropCollectionCountGetter(p2);
+
+                    MethodInfo drawAbove = overlaysType.GetMethod("DrawAboveWaterProjectiles", sFlags, null, Type.EmptyTypes, null);
+                    if (drawAbove != null && _aboveWaterProjFlag != 0UL)
+                    {
+                        MonoModHooks.Add(drawAbove, (Action<Action>)OnDrawAboveWaterProjs);
+                        hooked++;
+                    }
+
+                    MethodInfo drawSpec = overlaysType.GetMethod("DrawSpecializedProjectileGroups", sFlags, null, Type.EmptyTypes, null);
+                    if (drawSpec != null && _specializedProjFlag != 0UL)
+                    {
+                        MonoModHooks.Add(drawSpec, (Action<Action>)OnDrawSpecializedProjs);
+                        hooked++;
+                    }
+
+                    MethodInfo drawCulled = overlaysType.GetMethod("DrawCulledProjectiles", sFlags, null, Type.EmptyTypes, null);
+                    if (drawCulled != null && _screenCullProjFlag != 0UL)
+                    {
+                        MonoModHooks.Add(drawCulled, (Action<Action>)OnDrawCulledProjs);
+                        hooked++;
+                    }
+                }
+
+                if (aewType != null)
+                {
+                    PropertyInfo eyesProp = aewType.GetProperty("AEWEyesDrawCache", sFlags);
+                    if (eyesProp != null) _getAewEyesCount = CompileStaticPropCollectionCountGetter(eyesProp);
+
+                    FieldInfo portalField = portalType?.GetField("PortalCache", sFlags);
+                    if (portalField != null) _getColosseumPortalCount = CompileStaticCollectionCountGetter(portalField);
+
+                    MethodInfo wtfMethod = aewType.GetMethod("WhatTheFuck", iFlags | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+                    if (wtfMethod != null &&
+                        _aboveWaterProjFlag != 0UL && _aewHeadNpcFlag != 0UL &&
+                        _getShadowProjsExist != null && _getTopOfBlurCount != null &&
+                        _getTopOfBlurAddCount != null && _getAewEyesCount != null &&
+                        _getCrystalCacheCount != null && _getColosseumPortalCount != null)
+                    {
+                        MonoModHooks.Add(wtfMethod, (Action<Action<object>, object>)OnAewPostDraw);
+                        hooked++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt ScreenOverlays/AEW skip failed: {ex.Message}");
+            }
+
+            return hooked;
+        }
+
+        private static void OnDrawAboveWaterProjs(Action orig)
+        {
+            if (OptimizerCache.ConfigLoaded && !Main.gameMenu && _aboveWaterProjFlag != 0UL &&
+                !EntityCensusSystem.HasProjFlag(_aboveWaterProjFlag))
+            {
+                return;
+            }
+
+            orig();
+        }
+
+        private static void OnDrawSpecializedProjs(Action orig)
+        {
+            if (OptimizerCache.ConfigLoaded && !Main.gameMenu && _specializedProjFlag != 0UL &&
+                !EntityCensusSystem.HasProjFlag(_specializedProjFlag))
+            {
+                return;
+            }
+
+            orig();
+        }
+
+        private static void OnDrawCulledProjs(Action orig)
+        {
+            if (OptimizerCache.ConfigLoaded && !Main.gameMenu && _screenCullProjFlag != 0UL &&
+                !EntityCensusSystem.HasProjFlag(_screenCullProjFlag))
+            {
+                // Preserve DrawBlackout's exact SpriteBatch contract: restore AlphaBlend (ExitShaderRegion)
+                Main.spriteBatch.End();
+                Main.spriteBatch.Begin(
+                    SpriteSortMode.Deferred,
+                    BlendState.AlphaBlend,
+                    Main.DefaultSamplerState,
+                    DepthStencilState.None,
+                    Main.Rasterizer,
+                    null,
+                    Main.GameViewMatrix.TransformationMatrix);
+                return;
+            }
+
+            orig();
+        }
+
+        private static void OnAewPostDraw(Action<object> orig, object self)
+        {
+            if (OptimizerCache.ConfigLoaded && !Main.gameMenu &&
+                _aboveWaterProjFlag != 0UL && _aewHeadNpcFlag != 0UL &&
+                _getShadowProjsExist != null && _getTopOfBlurCount != null &&
+                _getTopOfBlurAddCount != null && _getAewEyesCount != null &&
+                _getCrystalCacheCount != null && _getColosseumPortalCount != null)
+            {
+                bool anyWork =
+                    EntityCensusSystem.HasProjFlag(_aboveWaterProjFlag) ||
+                    _getShadowProjsExist() ||
+                    _getTopOfBlurCount() > 0 ||
+                    _getTopOfBlurAddCount() > 0 ||
+                    _getAewEyesCount() > 0 ||
+                    _getCrystalCacheCount() > 0 ||
+                    _getColosseumPortalCount() > 0 ||
+                    EntityCensusSystem.HasNpcFlag(_aewHeadNpcFlag);
+
+                if (!anyWork)
+                    return;
+            }
+
+            orig(self);
+        }
+
+        // =====================================================================
+        // 7. FluidSimulatorManagementSystem permanent 14-RT-swap/frame leak fix
+        // =====================================================================
+        private int SetupFluidSimLeakFix(Assembly infAsm)
+        {
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+
+                if (ModLoader.TryGetMod("CalamityMod", out Mod calMod) &&
+                    calMod.TryFind<ModNPC>("SupremeCalamitas", out ModNPC scalNpc))
+                {
+                    _scalNpcType = scalNpc.Type;
+                }
+
+                Type fluidMgrType = infAsm.GetType("InfernumMode.Common.Graphics.Fluids.FluidSimulatorManagementSystem");
+                MethodInfo updateFields = fluidMgrType?.GetMethod("UpdateFields", sFlags, null, new[] { typeof(GameTime) }, null);
+                if (updateFields == null || _scalNpcType < 0)
+                    return 0;
+
+                MonoModHooks.Add(updateFields, (Action<Action<GameTime>, GameTime>)OnFluidUpdateFields);
+                return 1;
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt FluidSimulator leak fix skipped: {ex.Message}");
+                return 0;
+            }
+        }
+
+        private static void OnFluidUpdateFields(Action<GameTime> orig, GameTime gt)
+        {
+            if (OptimizerCache.ConfigLoaded && _scalNpcType >= 0)
+            {
+                // Stop permanent SCal FireDrawer RGBA32F simulation leak on the Main Menu too
+                if (Main.gameMenu)
+                    return;
+
+                // FireDrawer is ONLY used by SupremeCalamitas Phase 4 (life < lifeMax * 0.30f)
+                bool scalPhase4 = false;
+                NPC[] npcs = Main.npc;
+                if (npcs != null)
+                {
+                    int lim = Math.Min(Main.maxNPCs, npcs.Length);
+                    int targetType = _scalNpcType;
+                    for (int i = 0; i < lim; i++)
+                    {
+                        NPC n = npcs[i];
+                        if (n != null && n.active && n.type == targetType)
+                        {
+                            if (n.life < n.lifeMax * 0.31f)
+                                scalPhase4 = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!scalPhase4)
+                    return;
+            }
+
+            orig(gt);
+        }
+
+        // =====================================================================
+        // 8. HellLavaBackgroundSystem.DrawSpecialLava >= 0f bug fix
+        // =====================================================================
+        private int SetupHellLavaBugFix(Assembly infAsm)
+        {
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+                Type hellType = infAsm.GetType("InfernumMode.Core.GlobalInstances.Systems.HellLavaBackgroundSystem");
+                Type signusType = infAsm.GetType("InfernumMode.Common.Graphics.ScreenEffects.SignusBackgroundSystem");
+                if (hellType == null)
+                    return 0;
+
+                FieldInfo intensitiesField = hellType.GetField("BackgroundIntensities", iFlags);
+                MethodInfo drawLava = hellType.GetMethod(
+                    "DrawSpecialLava",
+                    iFlags | BindingFlags.DeclaredOnly,
+                    null,
+                    new[] { typeof(On_Main.orig_DrawUnderworldBackgroudLayer), typeof(bool), typeof(Vector2), typeof(float), typeof(int) },
+                    null);
+
+                if (intensitiesField == null || drawLava == null)
+                    return 0;
+
+                Type ft = intensitiesField.FieldType;
+                if (!ft.IsGenericType || ft.GetGenericTypeDefinition() != typeof(Dictionary<,>))
+                    return 0;
+
+                Type[] genArgs = ft.GetGenericArguments();
+                if (genArgs.Length != 2 || genArgs[1] != typeof(float))
+                    return 0;
+
+                Type bridgeType = typeof(HellLavaBridge<>).MakeGenericType(genArgs[0]);
+                MethodInfo initMethod = bridgeType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo clearMethod = bridgeType.GetMethod("Clear", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo checkMethod = bridgeType.GetMethod("HasPositiveIntensity", BindingFlags.Static | BindingFlags.Public);
+                if (initMethod == null || checkMethod == null)
+                    return 0;
+
+                if (!(bool)initMethod.Invoke(null, new object[] { hellType, intensitiesField }))
+                    return 0;
+
+                _hasPositiveHellLava = (Func<object, bool>)Delegate.CreateDelegate(typeof(Func<object, bool>), checkMethod);
+                if (clearMethod != null)
+                    _clearHellLavaBridge = (Action)Delegate.CreateDelegate(typeof(Action), clearMethod);
+
+                PropertyInfo signusProp = signusType?.GetProperty("Intensity", sFlags);
+                if (signusProp != null && signusProp.PropertyType == typeof(float))
+                {
+                    _getSignusBgIntensity = Expression.Lambda<Func<float>>(Expression.Property(null, signusProp))
+                        .Compile(OptimizerCache.PreferInterpretedExpressions);
+                }
+
+                MonoModHooks.Add(
+                    drawLava,
+                    (Action<Action<object, On_Main.orig_DrawUnderworldBackgroudLayer, bool, Vector2, float, int>, object, On_Main.orig_DrawUnderworldBackgroudLayer, bool, Vector2, float, int>)OnDrawSpecialLava);
+                return 1;
+            }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"InfernumDeepOpt HellLavaBackgroundSystem fix skipped: {ex.Message}");
+                return 0;
+            }
+        }
+
+        private static void OnDrawSpecialLava(
+            Action<object, On_Main.orig_DrawUnderworldBackgroudLayer, bool, Vector2, float, int> orig,
+            object self,
+            On_Main.orig_DrawUnderworldBackgroudLayer origDrawLava,
+            bool flat,
+            Vector2 screenOffset,
+            float pushUp,
+            int layerTextureIndex)
+        {
+            if (OptimizerCache.ConfigLoaded && self != null && _hasPositiveHellLava != null)
+            {
+                bool anyPositive = (_getSignusBgIntensity != null && _getSignusBgIntensity() > 0f) ||
+                    _hasPositiveHellLava(self);
+
+                if (!anyPositive)
+                {
+                    origDrawLava(flat, screenOffset, pushUp, layerTextureIndex);
+                    return;
+                }
+            }
+
+            orig(self, origDrawLava, flat, screenOffset, pushUp, layerTextureIndex);
+        }
+
+        // =====================================================================
+        // Lifecycle & Cleanup
+        // =====================================================================
+        public override void OnWorldUnload()
+        {
+            if (Main.dedServ)
+                return;
+
+            _sealocketScanTick = uint.MaxValue;
+            _anyForcefieldActive = false;
+            _lastTileScanX = int.MinValue;
+            _lastTileScanY = int.MinValue;
+            _lastTileScanTick = uint.MaxValue;
+            _hadLumenylInRange = false;
+            _lastCrystalScanX = int.MinValue;
+            _lastCrystalScanY = int.MinValue;
+            _lastCrystalScanTick = uint.MaxValue;
+        }
+
+        public override void Unload()
+        {
+            _clearDrawerBridge?.Invoke();
+            _clearDrawerBridge = null;
+            _clearHellLavaBridge?.Invoke();
+            _clearHellLavaBridge = null;
+
+            _waterSceneInstance = null;
+            _waterSceneType = null;
+            _getWaterMetaballShouldRender = null;
+
+            _getInfernumPlayerFloat = null;
+            _drawCalShadowHexes = null;
+            _sealocketScanTick = uint.MaxValue;
+            _anyForcefieldActive = false;
+
+            _shadowProjFlag = 0UL;
+            _setShadowProjsExist = null;
+            _getShadowProjsExist = null;
+
+            _lumenylTileType = -1;
+            _lastTileScanX = int.MinValue;
+            _lastTileScanY = int.MinValue;
+            _lastTileScanTick = uint.MaxValue;
+            _hadLumenylInRange = false;
+            _getCrystalCacheCount = null;
+            _lastCrystalScanX = int.MinValue;
+            _lastCrystalScanY = int.MinValue;
+            _lastCrystalScanTick = uint.MaxValue;
+
+            _aewHeadNpcFlag = 0UL;
+            _getTopOfBlurCount = null;
+            _getTopOfBlurAddCount = null;
+            _getAewEyesCount = null;
+            _getColosseumPortalCount = null;
+            _aboveWaterProjFlag = 0UL;
+            _specializedProjFlag = 0UL;
+            _screenCullProjFlag = 0UL;
+
+            _scalNpcType = -1;
+            _hasPositiveHellLava = null;
+            _getSignusBgIntensity = null;
+        }
+
+        // =====================================================================
+        // Helpers & Generic Bridges
+        // =====================================================================
+        private static class HellLavaBridge<TKey>
+        {
+            private static Func<object, Dictionary<TKey, float>> _getDict;
+
+            public static bool Initialize(Type hellType, FieldInfo field)
+            {
+                ParameterExpression s = Expression.Parameter(typeof(object), "s");
+                _getDict = Expression.Lambda<Func<object, Dictionary<TKey, float>>>(
+                    Expression.Field(Expression.Convert(s, hellType), field), s)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                return true;
+            }
+
+            public static void Clear()
+            {
+                _getDict = null;
+            }
+
+            public static bool HasPositiveIntensity(object self)
+            {
+                Func<object, Dictionary<TKey, float>> getter = _getDict;
+                if (getter == null || self == null)
+                    return true;
+
+                Dictionary<TKey, float> dict = getter(self);
+                if (dict == null || dict.Count == 0)
+                    return false;
+
+                // Uses Dictionary<TKey, float>.ValueCollection.Enumerator struct: 0 heap allocs, 0 boxing
+                foreach (float val in dict.Values)
+                {
+                    if (val > 0f)
+                        return true;
+                }
+
+                return false;
+            }
+        }
+
+        private static Func<int> CompileStaticCollectionCountGetter(FieldInfo field)
+        {
+            PropertyInfo countProp = field.FieldType.GetProperty("Count", BindingFlags.Instance | BindingFlags.Public);
+            if (countProp == null || countProp.PropertyType != typeof(int))
+                return null;
+
+            ParameterExpression local = Expression.Variable(field.FieldType, "col");
+            Expression body = Expression.Block(
+                new[] { local },
+                Expression.Assign(local, Expression.Field(null, field)),
+                Expression.Condition(
+                    Expression.ReferenceEqual(local, Expression.Constant(null, field.FieldType)),
+                    Expression.Constant(0),
+                    Expression.Property(local, countProp)));
+
+            return Expression.Lambda<Func<int>>(body).Compile(OptimizerCache.PreferInterpretedExpressions);
+        }
+
+        private static Func<int> CompileStaticPropCollectionCountGetter(PropertyInfo prop)
+        {
+            PropertyInfo countProp = prop.PropertyType.GetProperty("Count", BindingFlags.Instance | BindingFlags.Public);
+            if (countProp == null || countProp.PropertyType != typeof(int))
+                return null;
+
+            ParameterExpression local = Expression.Variable(prop.PropertyType, "col");
+            Expression body = Expression.Block(
+                new[] { local },
+                Expression.Assign(local, Expression.Property(null, prop)),
+                Expression.Condition(
+                    Expression.ReferenceEqual(local, Expression.Constant(null, prop.PropertyType)),
+                    Expression.Constant(0),
+                    Expression.Property(local, countProp)));
+
+            return Expression.Lambda<Func<int>>(body).Compile(OptimizerCache.PreferInterpretedExpressions);
+        }
+
+        private static Type FindTypeByName(Assembly asm, string shortName)
+        {
+            try
+            {
+                Type[] types = asm.GetTypes();
+                for (int i = 0; i < types.Length; i++)
+                {
+                    if (string.Equals(types[i].Name, shortName, StringComparison.Ordinal))
+                        return types[i];
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static class DrawerManagerBridge<TNpcDrawer, TSceneDrawer>
+            where TNpcDrawer : class
+            where TSceneDrawer : class
+        {
+            private static Func<List<TNpcDrawer>> _getNpcDrawers;
+            private static Func<List<TSceneDrawer>> _getSceneDrawers;
+            private static Func<TNpcDrawer, bool> _getNpcShouldDraw;
+            private static Func<TNpcDrawer, int> _getNpcAssocType;
+            private static Func<TSceneDrawer, bool> _getSceneShouldDraw;
+
+            public static bool Initialize(FieldInfo npcField, FieldInfo sceneField)
+            {
+                const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+                PropertyInfo npcShouldProp = typeof(TNpcDrawer).GetProperty("ShouldDrawThisFrame", iFlags);
+                PropertyInfo npcTypeProp = typeof(TNpcDrawer).GetProperty("AssosiatedNPCType", iFlags)
+                    ?? typeof(TNpcDrawer).GetProperty("AssociatedNPCType", iFlags);
+                PropertyInfo sceneShouldProp = typeof(TSceneDrawer).GetProperty("ShouldDrawThisFrame", iFlags);
+
+                if (npcShouldProp == null || npcTypeProp == null || sceneShouldProp == null)
+                    return false;
+
+                _getNpcDrawers = Expression.Lambda<Func<List<TNpcDrawer>>>(Expression.Field(null, npcField))
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                _getSceneDrawers = Expression.Lambda<Func<List<TSceneDrawer>>>(Expression.Field(null, sceneField))
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                ParameterExpression n = Expression.Parameter(typeof(TNpcDrawer), "n");
+                ParameterExpression s = Expression.Parameter(typeof(TSceneDrawer), "s");
+                _getNpcShouldDraw = Expression.Lambda<Func<TNpcDrawer, bool>>(Expression.Property(n, npcShouldProp), n)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                _getNpcAssocType = Expression.Lambda<Func<TNpcDrawer, int>>(Expression.Property(n, npcTypeProp), n)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                _getSceneShouldDraw = Expression.Lambda<Func<TSceneDrawer, bool>>(Expression.Property(s, sceneShouldProp), s)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                return true;
+            }
+
+            public static void Clear()
+            {
+                _getNpcDrawers = null;
+                _getSceneDrawers = null;
+                _getNpcShouldDraw = null;
+                _getNpcAssocType = null;
+                _getSceneShouldDraw = null;
+            }
+
+            public static void OnPrepareDrawerTargets(Action<object, GameTime> orig, object self, GameTime gt)
+            {
+                if (OptimizerCache.ConfigLoaded && !Main.gameMenu &&
+                    _getNpcDrawers != null && _getSceneDrawers != null)
+                {
+                    bool anyActive = false;
+
+                    List<TSceneDrawer> scenes = _getSceneDrawers();
+                    if (scenes != null)
+                    {
+                        int sc = scenes.Count;
+                        for (int i = 0; i < sc; i++)
+                        {
+                            TSceneDrawer sd = scenes[i];
+                            if (sd != null && _getSceneShouldDraw(sd))
+                            {
+                                anyActive = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!anyActive)
+                    {
+                        List<TNpcDrawer> npcs = _getNpcDrawers();
+                        if (npcs != null)
+                        {
+                            int nc = npcs.Count;
+                            for (int i = 0; i < nc; i++)
+                            {
+                                TNpcDrawer nd = npcs[i];
+                                if (nd != null && _getNpcShouldDraw(nd) && NPC.AnyNPCs(_getNpcAssocType(nd)))
+                                {
+                                    anyActive = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (!anyActive)
+                        return;
+                }
+
+                orig(self, gt);
+            }
+        }
+    }
+}

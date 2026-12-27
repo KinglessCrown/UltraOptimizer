@@ -1,0 +1,74 @@
+UltraOptimizer v5.0.4.6 - Hardware-Aware GPU/CPU/Renderer & Combat FPS Update
+Client-side FPS, frame-pacing, and boss optimizer for Android, iOS, and PC.
+
+Features:
+- GPU, CPU & Graphics Renderer-Aware Auto Profiling (v5.0.4.6):
+  - Classifies GPU family (Mali/PowerVR/Adreno/Apple/Desktop/Software), CPU
+    tier (Low/Mid/High), and renderer backend (Vulkan/GLES/ANGLE/Metal/OpenGL/D3D)
+    to tune Auto settings proactively for each device without overriding manual
+    choices or touching calm Flagship/PC or Vanilla profiles.
+  - Added 3 new live profile-connected configs (BackgroundParallax,
+    ProjectileAfterimages, NpcDebuffEffects) plus LightingOverride Auto &
+    BossWhite (faster 1-channel White lighting on low-end/Mobile bosses/dips).
+  - Ported Calamity BaseParticleSet zero-LINQ optimization (Thanatos ~100
+    segments & Ares smoke) and ScalArenaMetaball arena-wall-safe pre-spawn
+    culling (preserves size <= 2f border walls while cutting ~75% off-screen flames).
+- Smart Surface Background Parallax & Ambient Optimizer (v5.0.4.5):
+  - Cuts 2-6 full-screen alpha-blended surface parallax passes per frame
+    (Reduced skips far mountains & modded far layers; Minimal skips all surface
+    parallax, sun/moon glow, and decorative Calamity biome sky clutter) while
+    preserving sky gradients and 100% of boss CustomSkies, with zero overlap
+    against tML Pocket Launcher MobilePerfSuite background/RT patches.
+  - Throttles/skips background animations and AmbienceServer entity spawns,
+    removes unnecessary Terraria.Dust.NewDust detours under MobilePerfSuite
+    when HideDust is Off and UniversalWeaponFx is Auto, and eliminates idle
+    per-frame entity scans in Calamity Overhaul RenderHandles (KingSlime,
+    LanternWarden, Turnkey, KikasaRain).
+- tML Pocket Launcher 0.2.1.55+ Zero-Overlap Cooperation (v5.0.4.4):
+  - Auto-yields InnoVault TileRebuildLoader empty-flush hook to MobilePerfSuite
+    PerfFixes.InnoVault.TileRebuildEmptyFlush and yields duplicate other-player
+    projectile visual hiding when MobilePerfSuite mpHideAtk is enabled (while
+    keeping /uo otherproj remote attack audio & dust suppression available).
+- Full 35-File Deep Audit Hardening (v5.0.4.3):
+  - Fixed live config singleton preservation on save across all 6 Phase 2 mod
+    config bridges (StarsAbove, StarlightRiver, CalamityFables, Lunar Veil,
+    CalamityHunt, tsorcRevamp/Split/Ragnarok) and stopped failed-bind retries.
+  - Fixed EntityCensusSystem Draw-phase stamp poisoning, StarsAbove main-thread
+    lighting cache races & 63-layer diff capture, Multiplayer CountNPCS/AnyDanger
+    & FindFirstNPC edge cases, and lazy On_Projectile.AI attach for /uo otherproj.
+  - Fixed trail AABB culling, StarlightRiver safe VBO/IBO disposal & dynamic
+    RenderLayer enum parsing, Infernum zero-alloc HellLava & SCal menu RT leak,
+    VanillaBossBoost HideDust strobe, and autopause UI probe refresh.
+- Phase 2 Dense Entity Indexing, Engine Math & SIMD Compaction (v5.0.4.2):
+  - EntityCensusSystem Update/Draw phase stamping + compact dense active-slot
+    arrays, O(1) NPC.CountNPCS/AnyDanger caching, single-pass SeaPrism scan,
+    .NET 8 SIMD particle compaction, and O(1) boss sound-storm hash dedup.
+- Unified Bitmask EntityCensus, Universal IsLoadingEnabled Gating (20 Mod
+  Systems), Dust High-Watermark Sweeps & Multiplayer Attack Audio Mute
+  (/uo otherproj).
+- Heavy Modpack Lossless GPU & Particle Optimizers (Zero Hard Dependencies):
+  - Full coverage for Infernum Mode, CalamityHunt, CatalystMod, StarlightRiver,
+    CalamityFables, Lunar Veil (Stellamod), The Stars Above, tsorcRevamp,
+    RagnarokMod, Split, CalamityEntropy, Mod of Redemption, Spirit Reforged,
+    Fargo's Souls v2.0 & Mutant, Daybreak v3, Calamity v2.2.2, Wrath of the
+    Gods v1.2.24, Calamity Overhaul, WoTM, VFX+, & InnoVault.
+- tML Pocket Launcher 0.2.1.50+ Zero-Overlap Cooperation & Smooth Low-FPS
+  Slowdown (/uo antispiral), 5-Stage Adaptive FPS, & Separate Weapon/Boss FX.
+- Clean Config: 38 settings across 3 sub-pages (4 reload-required).
+
+Quick Commands:
+  /uo help  |  /uo status  |  /uo profile <mode>  |  /uo particles <mode>
+  /uo otherproj  |  /uo antispiral  |  /uo fargo  |  /uo swingfx  |  /uo bosscap
+
+Safe Companions:
+  High FPS Support, tML Pocket Launcher (MobilePerfSuite).
+
+Avoid Stacking:
+  UltraOptimizer (Preview), Nitrate, Overperformance,
+  CalamityPerformance, tOptimization, FPSBooster.
+
+Credits:
+  Dev: The Kindest (@qeul)
+  Testers: Noen (@none04247), Miz (@miziscool),
+           Taki (@darknight14), Oliver (@itzoliverguy),
+           ! (@85a5), sesame syrup (@iloveankouguisu)

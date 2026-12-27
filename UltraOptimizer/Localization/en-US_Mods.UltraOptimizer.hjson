@@ -1,0 +1,397 @@
+Configs: {
+	DeviceProfileMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Detect Device)
+		VanillaBackend.Label: Vanilla (Engine Fixes Only)
+		VanillaBossBoost.Label: Vanilla + Boss Boost
+		Mobile.Label: Mobile (Balanced)
+		UltraLow.Label: Ultra-Low (High FPS)
+		MaxFPS.Label: Max FPS (Competitive)
+		FlagshipOrPC.Label: Flagship / PC (Full Visuals)
+	}
+
+	ParticleProfileMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Follow Profile)
+		Least.Label: Least (Max FPS)
+		Low.Label: Low
+		Balanced.Label: Balanced
+		High.Label: High
+		Maximum.Label: Maximum (Vanilla)
+		Custom.Label: Custom (Manual Limits)
+	}
+
+	HideDustMode: {
+		Tooltip: ""
+		Off.Label: Off (Use Particle Cap)
+		BossOnly.Label: Bosses Only
+		Always.Label: Always
+	}
+
+	EnvironmentDetailMode: {
+		Tooltip: ""
+		Vanilla.Label: Vanilla (Full)
+		Reduced.Label: Reduced (Off in Bosses)
+		Minimal.Label: Minimal (Max FPS)
+		Auto.Label: Auto (Follow Profile)
+	}
+
+	OverhaulSwordFxMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Follow Profile)
+		Vanilla.Label: Vanilla (Full)
+		Reduced.Label: Reduced (-50% Sword FX)
+		Minimal.Label: Minimal (-80% FX, No Ghosts)
+	}
+
+	ProjDensityCapMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Profile + Adaptive)
+		Off.Label: Off (Uncapped)
+		Light.Label: Light (High Quality)
+		Balanced.Label: Balanced
+		Strong.Label: Strong (High FPS)
+		Minimal.Label: Minimal (Max FPS)
+	}
+
+	UniversalWeaponFxMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Profile + Adaptive)
+		Off.Label: Off (Full Quality)
+		Light.Label: Light (12-Trail, -20% Dust)
+		Balanced.Label: Balanced (8-Trail, -35% Dust)
+		Strong.Label: Strong (5-Trail, -55% Dust)
+		Minimal.Label: Minimal (3-Trail, -75% Dust)
+	}
+
+	LuminanceShaderMode: {
+		Tooltip: ""
+		Keep.Label: Keep All (Recommended)
+		SkipUnderStress.Label: Skip Under Heavy Stress
+		AlwaysSkip.Label: Always Skip
+	}
+
+	BackgroundParallaxMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Profile + GPU/Renderer)
+		Vanilla.Label: Vanilla (All Layers)
+		NoFarLayers.Label: Skip Far Mountains (-2 Layers)
+		NoParallax.Label: Skip All Surface Parallax (Keep Boss Skies)
+		MinimalWithSun.Label: Minimal (No Parallax/Sun/Biome Skies)
+	}
+
+	TrailAfterimageMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Profile + GPU/Renderer)
+		Vanilla.Label: Vanilla (Full Afterimages)
+		Half.Label: Half (-50% Ghosts)
+		Minimal.Label: Minimal (-67% Ghosts)
+		Off.Label: Off (Main Sprite Only)
+	}
+
+	DebuffFxThrottleMode: {
+		Tooltip: ""
+		Auto.Label: Auto (Profile + CPU)
+		Vanilla.Label: Vanilla (Every Tick)
+		Reduced.Label: Reduced (Half Rate)
+		Minimal.Label: Minimal (Quarter Rate, Keep Bosses)
+	}
+
+	LightingOverrideMode: {
+		Tooltip: ""
+		Unchanged.Label: Unchanged (Game Setting)
+		Retro.Label: Retro (Always)
+		Trippy.Label: Trippy (Always)
+		BossRetro.Label: Retro (Bosses Only)
+		BossTrippy.Label: Trippy (Bosses Only)
+		Color.Label: Color (Always)
+		White.Label: White (Always)
+		Auto.Label: Auto (Profile + CPU)
+		BossWhite.Label: White (Bosses Only)
+	}
+
+	DustLightingMode: {
+		Tooltip: ""
+		Vanilla.Label: Vanilla (Full)
+		DisableInBoss.Label: Off in Bosses
+		DisableAlways.Label: Always Off
+		Auto.Label: Auto (Follow Profile)
+	}
+
+	BossRtCadenceMode: {
+		Tooltip: ""
+		Off.Label: Off (Every Frame)
+		Auto.Label: Auto (Every 2-3 Frames)
+		Every2Frames.Label: Every 2 Frames (Half Rate)
+		Every3Frames.Label: Every 3 Frames (Third Rate)
+	}
+
+	ProjectileVisibilityMode: {
+		Tooltip: ""
+		All.Label: Show All
+		HostileAndOwn.Label: Hostile & Own Only
+		HostileOnly.Label: Hostile Only
+		None.Label: Hide All
+	}
+
+	FrameSkipOverrideMode: {
+		Tooltip: ""
+		Unchanged.Label: Unchanged (Game Setting)
+		On.Label: On (Full Speed)
+		Subtle.Label: Subtle (Slow-Mo Below 60 FPS)
+		Off.Label: Off (Full Slow-Mo)
+	}
+
+	Headers: {
+		VisualsAndWorld: "[i:9] World & Environment"
+		WeaponEffects: "[i:3099] Weapon & Projectile Effects"
+		ModVisualIntegrations: "[i:5114] Mod Visual Optimizers"
+		BossOptimizations: "[i:5114] Boss Performance (Live)"
+		BossHooksReload: "[i:5114] Boss Engine Hooks (Reload Required)"
+		AdaptiveFpsSettings: "[i:3099] Adaptive FPS Scaling"
+		FramePacingAndCompat: "[i:3095] Frame Pacing & Compatibility"
+		CustomParticleLimits: "[i:3095] Manual Caps (When Particle Quality = Custom)"
+	}
+
+	UltraOptimizerConfig: {
+		DisplayName: UltraOptimizer Settings
+
+		Headers: {
+			QuickProfiles: "[i:3099] Performance Presets"
+			ClarityAndLighting: "[i:8] Combat Clarity & Lighting"
+			DetailedPages: "[i:3095] Sub-Pages (Tap to Open)"
+		}
+
+		DeviceProfile: {
+			Label: Performance Profile
+			Tooltip: Auto picks the best tier for your device. Vanilla keeps visuals untouched; Vanilla + Boss Boost stays vanilla while exploring and switches to Max FPS during bosses. (/uo profile)
+		}
+
+		ParticleProfile: {
+			Label: Particle Quality
+			Tooltip: Auto follows your Performance Profile and Adaptive FPS. Picking any manual tier locks it without auto-throttling. (/uo particles)
+		}
+
+		HideDust: {
+			Label: Hide Dust
+			Tooltip: Instantly hides non-essential dust while preserving 24 essential weapon dusts (torches, beams, staves). (/uo dust)
+		}
+
+		HideBackground: {
+			Label: Hide Parallax Background
+			Tooltip: Off by default. Hides parallax backgrounds at all times for extra GPU FPS. For boss-only hiding, see Hide Background in Bosses under Visuals, Weapons & Mod FX. Auto-yields to High FPS Support and Wrath of the Gods skies. (/uo bg)
+		}
+
+		ProjectileVisibility: {
+			Label: Projectile Visibility
+			Tooltip: Draw-only projectile filter for combat clarity and FPS (never deletes projectiles or hitboxes). (/uo proj 0-3)
+		}
+
+		ProjectileFilterBossOnly: {
+			Label: Apply Visibility Only in Bosses
+			Tooltip: Only applies Projectile Visibility while a boss is alive. (/uo projboss)
+		}
+
+		HideOtherPlayerProjectiles: {
+			Label: Hide Other Players' Projectiles
+			Tooltip: Multiplayer FPS & clarity toggle (Off by default). Hides other players' weapon projectiles, minions, sentries, and pets AND suppresses their dust, dynamic light, and attack audio, while keeping your own, hostile attacks, world projectiles, fishing bobbers, and revive auras untouched. (/uo otherproj)
+		}
+
+		DisableScreenshake: {
+			Label: Disable Mod Screenshake
+			Tooltip: Disables camera screenshake across Calamity, Calamity Overhaul, Fargo's Souls, Luminance, and Hunt of the Old God (restored on exit). (/uo shake)
+		}
+
+		LightingOverride: {
+			Label: Lighting Style Override
+			Tooltip: Auto adapts lighting to your Profile and CPU class (untouched on Flagship/PC & calm Mobile; faster 1-channel White on Ultra-Low, Max FPS, low-end CPUs, or bosses; Retro under heavy boss stress). Automatically restores your original setting on exit or unload. (/uo light)
+		}
+
+		LightingBrightness: {
+			Label: Ambient Brightness Boost
+			Tooltip: Zero-cost ambient brightness multiplier (1.00 = vanilla, 1.03 = Night Vision feel, 1.06 = max safe). (/uo bright)
+		}
+
+		Visuals: {
+			Label: Visuals, Weapons & Mod FX
+			Tooltip: World detail, background parallax, dust/debuff FX, screen filters, entity culling, projectile afterimages, weapon FX, and Fargo/Calamity optimizers.
+		}
+
+		BossesAndAdvanced: {
+			Label: Bosses, Adaptive FPS & Engine
+			Tooltip: Boss projectile caps, Fargo direct deathrays, Luminance shaders, boss lighting/audio/RT hooks, Adaptive FPS scaling, Frame Skip, and launcher compatibility.
+		}
+
+		CustomParticles: {
+			Label: Custom Particle Limits
+			Tooltip: Manual particle caps for Dust, Vanilla, Calamity, and Luminance/InnoVault (used only when Particle Quality = Custom).
+		}
+	}
+
+	VisualsAndEnvironmentSettings: {
+		Tooltip: ""
+
+		EnvironmentDetail: {
+			Label: Environment Detail
+			Tooltip: Controls stars, clouds, rain, and waterfalls. Auto follows your Performance Profile + Adaptive FPS: Vanilla on Flagship/PC, Vanilla, and calm Mobile; Reduced on Mobile dips; Minimal on Ultra-Low, Max FPS, and Boss Boost.
+		}
+
+		BackgroundParallax: {
+			Label: Surface Background Parallax
+			Tooltip: Cuts full-screen surface parallax overdraw layers while preserving sky gradients and 100% of boss CustomSkies (zero conflict with MobilePerfSuite). Auto follows your Profile, Adaptive FPS, GPU family (Mali/PowerVR/Adreno), and renderer (GLES/ANGLE/Vulkan).
+		}
+
+		DustLightingMode: {
+			Label: Dust Dynamic Lighting
+			Tooltip: Controls whether dust emits dynamic tile light. Auto follows your Performance Profile + Adaptive FPS: Vanilla on Flagship/PC & Vanilla, Off in Bosses on Mobile/Boss Boost, Always Off on Ultra-Low/Max FPS or heavy stress.
+		}
+
+		NpcDebuffEffects: {
+			Label: NPC Debuff Visual Effects
+			Tooltip: Throttles purely visual NPCLoader.DrawEffects debuff dust/sparkle ticks on regular enemies (never affects debuff damage or boss visuals). Auto follows your Profile, Adaptive FPS, and CPU tier.
+		}
+
+		CutCosmeticFiltersAndWeather: {
+			Label: Disable Screen Filters & Weather FX
+			Tooltip: Blocks cosmetic distortion, blur, and heat-haze filters (including Overhaul heat haze), weather overlays, ambient sky flocks, and heavy vanilla visual effects.
+		}
+
+		DisableBackgroundDuringBoss: {
+			Label: Hide Background in Bosses
+			Tooltip: Opt-in (Off by default). Hides parallax backgrounds during boss fights only. Auto-yields to High FPS Support and Wrath of the Gods skies.
+		}
+
+		OffscreenEntityCulling: {
+			Label: Off-Screen Entity Culling
+			Tooltip: Skips drawing off-screen NPCs, dropped items, friendly projectiles, and far hostile projectiles (beams stay visible; auto-yields to tML Pocket Launcher).
+		}
+
+		HideCombatText: {
+			Label: Hide Damage & Combat Text
+			Tooltip: Opt-in (Off by default). Hides floating damage numbers and combat popup text to reduce screen clutter and text draw overhead. (/uo combattext)
+		}
+
+		UniversalWeaponFx: {
+			Label: Weapon Trail & Swing FX
+			Tooltip: Controls friendly weapon trail length, swing dust, and stressed non-boss light bursts across all mods and vanilla. In Auto, stays Full Quality at healthy FPS and steps down smoothly near your Adaptive FPS Target (Off on Flagship/PC & Vanilla). (/uo swingfx)
+		}
+
+		WeaponProjectileFxCap: {
+			Label: Friendly Projectile Draw Cap
+			Tooltip: Draw cap for friendly weapon projectiles only (separate from Boss Projectile Draw Cap). Uses flicker-free stable slot ranking with 2-5 guaranteed draws per weapon type and full damage/hitboxes. In Auto, stays Off at healthy FPS (Off on Flagship/PC & Vanilla). (/uo weaponcap)
+		}
+
+		ProjectileAfterimages: {
+			Label: Projectile Afterimages
+			Tooltip: Reduces redundant projectile ghost/afterimage copies across Calamity projectiles while always drawing the main projectile sprite at full visibility. Auto follows your Profile, GPU family, and renderer backend.
+		}
+
+		OverhaulSwordFx: {
+			Label: Calamity Overhaul Sword FX
+			Tooltip: Controls Calamity Overhaul melee sword-swing particles and ghosts without touching boss, magic, or world particles. Auto follows your Performance Profile. (/uo swordfx)
+		}
+
+		ModBossVisualReduction: {
+			Label: Reduce Modded Boss & Arena FX
+			Tooltip: Reduces extra non-essential boss and arena visual overhead across Calamity, Calamity Overhaul (warp/domains/Brutal screen FX/rarity text), Infernum, Wrath of the Gods, Wrath of the Machines, and Catalyst.
+		}
+
+		OptimizeFargoSouls: {
+			Label: Optimize Fargo's Souls FX
+			Tooltip: Live toggle (On by default; no reload). Optimizes Fargo's Souls v2.0 particles (25+ pools, leak fix, empty-layer skips), all 8 metaballs, BaseDeathray CutTiles storms, and ClientConfig limits. Visual cuts auto-disable on Flagship/PC & Vanilla. (/uo fargo)
+		}
+	}
+
+	BossesAndAdvancedSettings: {
+		Tooltip: ""
+
+		BossProjectileFxCap: {
+			Label: Boss Projectile Draw Cap
+			Tooltip: Draw cap for distant non-beam hostile boss clutter past 320px only (separate from Friendly Projectile Draw Cap; close hazards and all beams/telegraphs stay 100% visible). In Auto, stays Off at healthy FPS (Off on Flagship/PC & Vanilla). (/uo bosscap)
+		}
+
+		FargoDirectTrails: {
+			Label: Fargo's Souls Direct Deathrays
+			Tooltip: Live toggle (On by default on Mobile/Ultra-Low/Max FPS/Boss Boost; auto-disabled on Flagship/PC & Vanilla). Draws all 76 Fargo's Souls weapon and boss deathrays directly without per-beam RenderTarget switches while keeping beams crisp. (/uo fargotrails)
+		}
+
+		LuminanceShaders: {
+			Label: Luminance Post-Process Shaders
+			Tooltip: Live toggle (no reload). Keep All (default) preserves all Luminance post-processing and yields cleanly to tML Pocket Launcher. Skip modes bypass fullscreen post-process shaders for extra GPU FPS.
+		}
+
+		CullOffscreenBossLighting: {
+			Label: Boss Lighting Guard (Reload)
+			Tooltip: On by default on Mobile/Ultra-Low/Max FPS/Boss Boost (0 hooks attached on Flagship/PC & Vanilla). Culls off-screen boss lights and caps extreme boss light storms without dimming calm bases. (/uo bosslight)
+		}
+
+		ThrottleBossSoundSpam: {
+			Label: Boss Sound Spam Throttle (Reload)
+			Tooltip: On by default on Mobile/Ultra-Low/Max FPS/Boss Boost (0 hooks attached on Flagship/PC & Vanilla). Caps repeated one-shot boss audio bursts while leaving looped sounds untouched. (/uo bosssound)
+		}
+
+		BossRenderTargetCadence: {
+			Label: Boss Render Target Rate (Reload)
+			Tooltip: Opt-in (Off by default for smooth pacing). Throttles heavy Wrath of the Gods, Wrath of the Machines, Infernum, and Catalyst render targets using per-target counters.
+		}
+
+		EnableAdaptiveStressMode: {
+			Label: Adaptive FPS Scaling
+			Tooltip: Smooth 5-stage quality scaling (Full -> Light -> Balanced -> Strong -> Minimal). Keeps higher quality above your Adaptive FPS Target and steps down smoothly when FPS drops.
+		}
+
+		AdaptiveFpsThreshold: {
+			Label: Adaptive FPS Target
+			Tooltip: Lowest quality triggers around or below this FPS; higher FPS automatically restores quality step-by-step.
+		}
+
+		FrameSkipOverride: {
+			Label: Frame Skip Override
+			Tooltip: Defaults to Unchanged. On keeps full real-time game speed; Subtle and Off slow game speed below 60 FPS.
+		}
+
+		FrameSkipAntiSpiral: {
+			Label: Smooth Low-FPS Slowdown
+			Tooltip: Opt-in (Off by default). Seamlessly slows game speed below 60 FPS like High FPS Support instead of skipping frames or switching Frame Skip modes back and forth. Yields automatically when High FPS Support or 120/Unlimited FPS is active. (/uo antispiral)
+		}
+
+		AutoFixHighFpsMobileTileGlitches: {
+			Label: High FPS Support Mobile Tile Fix
+			Tooltip: Opt-in (Off by default so High FPS Support tile optimizations stay fast). Enable only if Android GPUs show missing underground tiles with High FPS Support installed.
+		}
+
+		YieldToMobilePerfSuite: {
+			Label: Yield to tML Pocket Launcher (Reload)
+			Tooltip: On by default (recommended on tML Pocket Launcher): automatically yields overlapping hooks when MobilePerfSuite is detected. Turning Off forces both optimizers to run together, which can cause conflicts or visual glitches.
+		}
+
+		ShowCompatibilityHints: {
+			Label: Mod Compatibility Hints
+			Tooltip: Shows a one-time chat note on world join if overlapping optimizer or cleanup mods are detected.
+		}
+	}
+
+	CustomParticleLimitsSettings: {
+		Tooltip: ""
+
+		MaxActiveDust: {
+			Label: Max Active Dust
+			Tooltip: Exploration dust cap when Particle Quality = Custom (boss cap automatically scales to 1/3).
+		}
+
+		MaxVanillaParticles: {
+			Label: Max Vanilla Particles
+			Tooltip: Exploration vanilla ParticleRenderer cap when Particle Quality = Custom (boss cap automatically scales to 40%).
+		}
+
+		MaxCalamityParticles: {
+			Label: Max Calamity Particles
+			Tooltip: Exploration Calamity particle cap when Particle Quality = Custom (boss cap scales to 40%; metaballs scale to 2x / 1x).
+		}
+
+		MaxLuminanceParticles: {
+			Label: Max Luminance & InnoVault Particles
+			Tooltip: Exploration Luminance and InnoVault PRT particle cap when Particle Quality = Custom (boss cap scales automatically; metaballs scale 1x / 0.5x).
+		}
+	}
+}

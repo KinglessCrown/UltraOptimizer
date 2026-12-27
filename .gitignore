@@ -1,0 +1,16 @@
+# Build artifacts
+bin/
+obj/
+dist/
+*.tmod
+*.zip
+*.dll
+*.pdb
+
+# IDE / OS
+.vs/
+.vscode/*.log
+*.user
+*.suo
+.DS_Store
+Thumbs.db
