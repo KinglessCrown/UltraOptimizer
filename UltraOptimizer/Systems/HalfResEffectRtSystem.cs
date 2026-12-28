@@ -147,20 +147,30 @@ namespace UltraOptimizer.Systems
                 return false;
 
             if (_getActiveFilters == null)
-                return true;
+                return false;
 
             LinkedList<Filter> list = _getActiveFilters(self);
             if (list == null || list.Count == 0)
                 return false;
 
             EffectPriority threshold = _getPriorityThreshold != null ? _getPriorityThreshold(self) : EffectPriority.VeryLow;
+            bool anyVisible = false;
             for (LinkedListNode<Filter> node = list.First; node != null; node = node.Next)
             {
                 Filter f = node.Value;
-                if (f != null && f.Priority >= threshold && f.IsVisible())
-                    return true;
+                if (f == null || f.Priority < threshold || !f.IsVisible())
+                    continue;
+
+                // Bail out to native resolution if any active filter uses a custom modded ScreenShaderData
+                // subclass (e.g. Calamity / Infernum / Luminance boss filters that rely on exact full-res
+                // uScreenResolution coordinates, which otherwise clip or show left-edge artifacts).
+                var shader = f.GetShader();
+                if (shader == null || shader.GetType() != typeof(Terraria.Graphics.Shaders.ScreenShaderData))
+                    return false;
+
+                anyVisible = true;
             }
-            return false;
+            return anyVisible;
         }
 
         private static void OnFilterManagerEndCapture(
@@ -186,7 +196,7 @@ namespace UltraOptimizer.Systems
                 return;
             }
 
-            // Preserve native resolution during Camera Mode captures, inverted gravity, or when no filter is actually visible
+            // Preserve native resolution during Camera Mode captures, inverted gravity, or when no safe filter is visible
             CaptureManager cap = CaptureManager.Instance;
             Player lp = Main.LocalPlayer;
             if ((cap != null && cap.IsCapturing) ||
@@ -213,8 +223,9 @@ namespace UltraOptimizer.Systems
                 return;
             }
 
-            int targetW = Math.Max(64, srcW / 2);
-            int targetH = Math.Max(64, srcH / 2);
+            // Use 75% x 75% (~44% fewer pixels shaded) to keep tiles/sprites readable instead of blurry 50%
+            int targetW = Math.Max(64, (srcW * 3) / 4);
+            int targetH = Math.Max(64, (srcH * 3) / 4);
             if (!EnsureHalfTargets(gd, targetW, targetH))
             {
                 orig(self, finalTexture, screenTarget1, screenTarget2, clearColor);

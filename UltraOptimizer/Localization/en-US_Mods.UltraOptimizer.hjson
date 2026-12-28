@@ -257,7 +257,7 @@ Configs: {
 
 		EffectResolutionScale: {
 			Label: Screen Shader Effect Resolution
-			Tooltip: Renders active full-screen FilterManager shader passes at 50% resolution (4x fewer pixels shaded) and bilinear-stretches them back while keeping HUD, text, and non-shader frames 100% native sharpness. Auto activates on Ultra-Low/MaxFPS or fill-rate-bound mobile GPUs and auto-yields when tML Pocket DRS or DecoupledWorldScale is enabled. (/uo effectres)
+			Tooltip: Controls resolution scaling during active vanilla full-screen shader filters. Auto stays 100% sharp native resolution (Full). Half is a manual opt-in (75% scale during vanilla filters while keeping HUD/text 100% sharp; automatically yields to custom modded boss filters, DRS, DecoupledWorldScale, or launcher render scale below 85%). (/uo effectres)
 		}
 
 		LightingUpdateRate: {

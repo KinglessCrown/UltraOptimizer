@@ -25,9 +25,6 @@ namespace UltraOptimizer.Systems
     {
         private static readonly List<Hook> _hooks = new();
 
-        private delegate void OrigBackMountainsStep1(Main self, double bgTopY, float pushBGTopHack, int pushBGTopHack2);
-        private delegate void HookBackMountainsStep1(OrigBackMountainsStep1 orig, Main self, double bgTopY, float pushBGTopHack, int pushBGTopHack2);
-
         private delegate void OrigBackMountainsInt(Main self, int bgStyle);
         private delegate void HookBackMountainsInt(OrigBackMountainsInt orig, Main self, int bgStyle);
 
@@ -83,17 +80,17 @@ namespace UltraOptimizer.Systems
             int midCloseHooks = 0;
             int miscHooks = 0;
 
-            // 1. Far parallax mountain layers & modded far layer (Reduced + Minimal tiers)
-            if (TryAddHook(mainType.GetMethod("DrawSurfaceBG_BackMountainsStep1", iFlags, null, new[] { typeof(double), typeof(float), typeof(int) }, null), (HookBackMountainsStep1)OnBackMountainsStep1))
-                farHooks++;
-            if (TryAddHook(mainType.GetMethod("DrawSurfaceBG_BackMountainsStep2", iFlags, null, new[] { typeof(int) }, null), (HookBackMountainsInt)OnBackMountainsStep2))
-                farHooks++;
+            // 1. Far parallax mountain layers & modded far layer (NoFarLayers + NoParallax tiers)
+            // Never skip DrawSurfaceBG_BackMountainsStep1/Step2 directly because they compute bgTopY,
+            // bgStartX, bgLoops, bgParallax, ColorOfSurfaceBackgroundsModified, and call SkyManager.DrawToDepth.
+            // Skipping only DrawSurfaceBG_DrawBackMountainsLayer + DrawFarTexture eliminates 100% of far-layer
+            // sprite draws while keeping all background coordinates and CustomSky depth layers 100% vanilla.
             if (TryAddHook(mainType.GetMethod("DrawSurfaceBG_DrawBackMountainsLayer", iFlags, null, new[] { typeof(int) }, null), (HookBackMountainsInt)OnDrawBackMountainsLayer))
                 farHooks++;
             if (TryAddHook(sbslType.GetMethod("DrawFarTexture", iFlags, null, Type.EmptyTypes, null), (HookSurfaceLoaderVoid)OnDrawFarTexture))
                 farHooks++;
 
-            // 2. Mid & close surface parallax layers (Minimal tier; SkyManager.DrawRemainingDepth preserves all CustomSkies)
+            // 2. Mid & close surface parallax layers (NoParallax/MinimalWithSun tier; SkyManager preserves all CustomSkies)
             if (TryAddHook(sbslType.GetMethod("DrawMiddleTexture", iFlags, null, Type.EmptyTypes, null), (HookSurfaceLoaderVoid)OnDrawMiddleTexture))
                 midCloseHooks++;
             if (TryAddHook(sbslType.GetMethod("DrawCloseBackground", iFlags, null, new[] { typeof(int) }, null), (HookSurfaceLoaderInt)OnDrawCloseBackground))
@@ -109,7 +106,7 @@ namespace UltraOptimizer.Systems
             if (TryAddHook(mainType.GetMethod("DrawSurfaceBG_GoodEvilDesert", iFlags, null, new[] { typeof(double), typeof(float), typeof(int) }, null), (HookGoodEvilDesert)OnGoodEvilDesert))
                 midCloseHooks++;
 
-            // 3. Sun/moon multi-pass glow skip on Minimal (never during Eclipse/Moon events)
+            // 3. Sun/moon multi-pass glow skip on MinimalWithSun (never during Eclipse/Moon events)
             if (TryAddHook(mainType.GetMethod("DrawSunAndMoon", iFlags, null, new[] { typeof(Main.SceneArea), typeof(Color), typeof(Color), typeof(float) }, null), (HookDrawSunAndMoon)OnDrawSunAndMoon))
                 miscHooks++;
 
@@ -157,27 +154,6 @@ namespace UltraOptimizer.Systems
                    OptimizerCache.ShouldSkipAllSurfaceParallaxLayers;
         }
 
-        private static void OnBackMountainsStep1(OrigBackMountainsStep1 orig, Main self, double bgTopY, float pushBGTopHack, int pushBGTopHack2)
-        {
-            if (ShouldSkipFarLayer())
-            {
-                // Keep CustomSky depth order exact when close parallax layers still draw after Step1
-                if (!OptimizerCache.ShouldSkipAllSurfaceParallaxLayers)
-                    SkyManager.Instance?.DrawToDepth(Main.spriteBatch, 5f);
-                return;
-            }
-
-            orig(self, bgTopY, pushBGTopHack, pushBGTopHack2);
-        }
-
-        private static void OnBackMountainsStep2(OrigBackMountainsInt orig, Main self, int bgStyle)
-        {
-            if (ShouldSkipFarLayer())
-                return;
-
-            orig(self, bgStyle);
-        }
-
         private static void OnDrawBackMountainsLayer(OrigBackMountainsInt orig, Main self, int bgStyle)
         {
             if (ShouldSkipFarLayer())
@@ -219,7 +195,11 @@ namespace UltraOptimizer.Systems
             int[] textureSlotsToDraw)
         {
             if (ShouldSkipMidCloseLayer())
+            {
+                // Preserve CustomSky mid-layer draw depth when skipping vanilla biome layers
+                SkyManager.Instance?.DrawToDepth(Main.spriteBatch, 1f);
                 return;
+            }
 
             orig(self, bgTopY, pushBGTopHack, pushBGTopHack2, textureSlotsToDraw);
         }
@@ -227,7 +207,10 @@ namespace UltraOptimizer.Systems
         private static void OnGoodEvilDesert(OrigGoodEvilDesert orig, Main self, double bgTopY, float pushBGTopHack, int pushBGTopHack2)
         {
             if (ShouldSkipMidCloseLayer())
+            {
+                SkyManager.Instance?.DrawToDepth(Main.spriteBatch, 1f);
                 return;
+            }
 
             orig(self, bgTopY, pushBGTopHack, pushBGTopHack2);
         }

@@ -23,7 +23,7 @@ namespace UltraOptimizer.Commands
             Mod mod = ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>();
             Version v = mod?.Version;
             if (v == null)
-                return "v5.1.0.2";
+                return "v5.1.0.3";
             bool isBeta = mod.DisplayName != null && mod.DisplayName.Contains("Beta", StringComparison.OrdinalIgnoreCase);
             return isBeta ? $"v{v} Beta" : $"v{v}";
         }

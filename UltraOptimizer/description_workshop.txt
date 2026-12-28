@@ -14,6 +14,12 @@ UltraOptimizer is engineered to keep heavy modded Terraria playable and stable o
 [*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (46 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
 [/list]
 
+[h2]Changelog - v5.1.0.3 (Background Glitch &amp; Blurry Screen Hotfix)[/h2]
+[list]
+[*][b]Fixed Surface Background &amp; Sky Glitching ([code]BackgroundParallaxOptimizerSystem[/code]):[/b] Removed the [code]DrawSurfaceBG_BackMountainsStep1[/code]/[code]Step2[/code] skips that left [code]Main.bgTopY[/code]/[code]bgStartX[/code]/[code]ColorOfSurfaceBackgroundsModified[/code] stale and missed [code]Step2[/code]'s [code]SkyManager.DrawToDepth[/code] call — now skips only [code]DrawSurfaceBG_DrawBackMountainsLayer[/code] and [code]DrawFarTexture[/code] so close background layers and modded boss skies stay 100% glitch-free.
+[*][b]Fixed Blurry World &amp; Left-Edge Shader Artifact ([code]HalfResEffectRtSystem[/code]):[/b] Changed [code]EffectResolutionScale = Auto[/code] to always remain 100% sharp [code]Full[/code] native resolution (making [code]Half[/code] strictly manual opt-in), upgraded manual [code]Half[/code] from blurry 50% to crisp 75% scale while yielding below 85% launcher render resolution, and bypassed custom modded [code]ScreenShaderData[/code] subclasses (e.g. Calamity/Infernum boss filters) so screen shaders never clip or glitch at the left edge.
+[/list]
+
 [h2]Changelog - v5.1.0.2 (tML Pocket Launcher 0.2.2 Compatibility &amp; Lighting Polish)[/h2]
 [list]
 [*][b]tML Pocket Launcher 0.2.2 Full Compatibility Polish:[/b] Reads static [code]TML_RENDER_RESOLUTION_PERCENT[/code] so [code]EffectResolutionScale=Auto[/code] automatically yields below 85% static render resolution (preventing double-downscaling alongside DRS and [code]DecoupledWorldScale[/code]). Verified zero hook conflicts with 0.2.2's new Ultra tier, [code]LazyTextures[/code], [code]ReplayEntityDraws[/code], [code]SplitTicks[/code], and GLES3/Vulkan flags.

@@ -1,8 +1,8 @@
-UltraOptimizer v5.1.0.2 - Targeted Throttling, Half-Res Shaders, Boss Preloading & A/B Bench
+UltraOptimizer v5.1.0.3 - Targeted Throttling, Half-Res Shaders, Boss Preloading & A/B Bench
 Client-side FPS, frame-pacing, and boss optimizer for Android, iOS, and PC.
 
 Features:
-- Smart Performance Intelligence & Mobile GPU Engine (v5.1.0.2):
+- Smart Performance Intelligence & Mobile GPU Engine (v5.1.0.3):
   - Targeted Bottleneck Throttling (/uo targeted, /uo hotspots): evaluates 6 live
     cosmetic buckets (Dust, Mod Particles, Parallax, Afterimages, Debuff FX, Gore)
     at 4 Hz and steps down only the slowest bottleneck during FPS dips while

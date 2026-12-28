@@ -378,26 +378,18 @@ namespace UltraOptimizer
         {
             get
             {
-                // Never double-downscale when tML Pocket Launcher's DRS or DecoupledWorldScale already scales world/effects
-                if (PreserveVanillaVisuals || IsDynamicResScaleEnabled || IsDecoupledWorldScaleEnabled)
+                // Never double-downscale when tML Pocket Launcher's DRS, DecoupledWorldScale, or static render scale < 85% is active
+                if (PreserveVanillaVisuals ||
+                    IsDynamicResScaleEnabled ||
+                    IsDecoupledWorldScaleEnabled ||
+                    LauncherRenderResolutionPercent < 85)
+                {
                     return EffectResolutionScaleMode.Full;
+                }
 
-                if (EffectResolutionScale != EffectResolutionScaleMode.Auto)
-                    return EffectResolutionScale;
-
-                if (IsCalmFlagshipOrPC || LauncherRenderResolutionPercent < 85)
-                    return EffectResolutionScaleMode.Full;
-
-                DeviceProfileMode eff = EffectiveProfile;
-                if (eff == DeviceProfileMode.MaxFPS || eff == DeviceProfileMode.UltraLow)
-                    return EffectResolutionScaleMode.Half;
-
-                if (eff == DeviceProfileMode.VanillaBossBoost)
-                    return AnyBossAlive ? EffectResolutionScaleMode.Half : EffectResolutionScaleMode.Full;
-
-                // Mobile: Half on fill-rate-sensitive GPUs (Mali/PowerVR) or high-overhead renderers during bosses/stress
-                int tier = GetEffectiveBucketTier(BucketModParticles);
-                if (tier >= 3 || ((AnyBossAlive || tier >= 1) && (IsFillRateSensitiveGpu || IsHighDrawCallOverheadRenderer)))
+                // Auto always stays Full (100% sharp native resolution) so the world is never unexpectedly blurred;
+                // Half is strictly manual opt-in for extreme low-end GPU fill-rate relief.
+                if (EffectResolutionScale == EffectResolutionScaleMode.Half)
                     return EffectResolutionScaleMode.Half;
 
                 return EffectResolutionScaleMode.Full;
