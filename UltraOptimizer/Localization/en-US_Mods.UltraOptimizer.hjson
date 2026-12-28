@@ -151,9 +151,10 @@ Configs: {
 
 	EffectResolutionScaleMode: {
 		Tooltip: ""
-		Auto.Label: Auto (Profile + GPU)
+		Auto.Label: Auto (100% Sharp Default)
 		Full.Label: Full (100% Native)
 		Half.Label: Half (50% Shaders, 4x Faster)
+		ThreeQuarter.Label: 75% (Balanced Shaders, 1.8x Faster)
 	}
 
 	Headers: {
@@ -257,7 +258,7 @@ Configs: {
 
 		EffectResolutionScale: {
 			Label: Screen Shader Effect Resolution
-			Tooltip: Controls resolution scaling during active vanilla full-screen shader filters. Auto stays 100% sharp native resolution (Full). Half is a manual opt-in (75% scale during vanilla filters while keeping HUD/text 100% sharp; automatically yields to custom modded boss filters, DRS, DecoupledWorldScale, or launcher render scale below 85%). (/uo effectres)
+			Tooltip: Controls resolution scaling during active vanilla full-screen shader filters. Auto stays 100% sharp native resolution (Full). 75% (1.8x fewer pixels, crisp) and Half (50%, 4x fewer pixels) are manual opt-in modes that keep HUD/text 100% sharp and automatically yield to custom modded boss filters, DRS, DecoupledWorldScale, or launcher render scale below 60%. (/uo effectres)
 		}
 
 		LightingUpdateRate: {

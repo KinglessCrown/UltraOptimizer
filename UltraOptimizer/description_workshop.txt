@@ -14,6 +14,11 @@ UltraOptimizer is engineered to keep heavy modded Terraria playable and stable o
 [*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (46 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
 [/list]
 
+[h2]Changelog - v5.1.0.4 (75% Screen Shader Scale Option)[/h2]
+[list]
+[*][b]Added Dedicated 75% ([code]ThreeQuarter[/code]) Screen Shader Resolution Option ([code]/uo effectres 75[/code]):[/b] Appended a crisp [b]75%[/b] option (1.8x fewer shaded pixels) alongside [b]Auto[/b] (100% sharp default), [b]Full[/b] (100%), and [b]Half[/b] (true 50%, 4x fewer pixels) without shifting existing saved configs, while keeping the modded [code]ScreenShaderData[/code] glitch bypass and launcher DRS/[code]DecoupledWorldScale[/code] yields active.
+[/list]
+
 [h2]Changelog - v5.1.0.3 (Background Glitch &amp; Blurry Screen Hotfix)[/h2]
 [list]
 [*][b]Fixed Surface Background &amp; Sky Glitching ([code]BackgroundParallaxOptimizerSystem[/code]):[/b] Removed the [code]DrawSurfaceBG_BackMountainsStep1[/code]/[code]Step2[/code] skips that left [code]Main.bgTopY[/code]/[code]bgStartX[/code]/[code]ColorOfSurfaceBackgroundsModified[/code] stale and missed [code]Step2[/code]'s [code]SkyManager.DrawToDepth[/code] call — now skips only [code]DrawSurfaceBG_DrawBackMountainsLayer[/code] and [code]DrawFarTexture[/code] so close background layers and modded boss skies stay 100% glitch-free.

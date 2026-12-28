@@ -23,7 +23,7 @@ namespace UltraOptimizer.Commands
             Mod mod = ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>();
             Version v = mod?.Version;
             if (v == null)
-                return "v5.1.0.3";
+                return "v5.1.0.4";
             bool isBeta = mod.DisplayName != null && mod.DisplayName.Contains("Beta", StringComparison.OrdinalIgnoreCase);
             return isBeta ? $"v{v} Beta" : $"v{v}";
         }
@@ -469,14 +469,15 @@ namespace UltraOptimizer.Commands
                     {
                         nextRes = OptimizerCache.EffectResolutionScale switch
                         {
-                            EffectResolutionScaleMode.Auto => EffectResolutionScaleMode.Half,
+                            EffectResolutionScaleMode.Auto => EffectResolutionScaleMode.ThreeQuarter,
+                            EffectResolutionScaleMode.ThreeQuarter => EffectResolutionScaleMode.Half,
                             EffectResolutionScaleMode.Half => EffectResolutionScaleMode.Full,
                             _ => EffectResolutionScaleMode.Auto
                         };
                     }
                     else if (!TryParseEffectResScale(args[1], out nextRes))
                     {
-                        caller.Reply($"[UltraOptimizer] Invalid effect resolution. Use /{prefix} effectres <auto|full|half>.", Color.OrangeRed);
+                        caller.Reply($"[UltraOptimizer] Invalid effect resolution. Use /{prefix} effectres <auto|full|75|half>.", Color.OrangeRed);
                         return;
                     }
 
@@ -1488,8 +1489,18 @@ namespace UltraOptimizer.Commands
                 case "1":
                     mode = EffectResolutionScaleMode.Full;
                     return true;
+                case "75":
+                case "75%":
+                case "threequarter":
+                case "3/4":
+                case "balanced":
+                case "high":
+                case "3":
+                    mode = EffectResolutionScaleMode.ThreeQuarter;
+                    return true;
                 case "half":
                 case "50":
+                case "50%":
                 case "low":
                 case "on":
                 case "2":

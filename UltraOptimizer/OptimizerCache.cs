@@ -378,17 +378,19 @@ namespace UltraOptimizer
         {
             get
             {
-                // Never double-downscale when tML Pocket Launcher's DRS, DecoupledWorldScale, or static render scale < 85% is active
+                // Never double-downscale when tML Pocket Launcher's DRS, DecoupledWorldScale, or very low (<60%) render scale is active
                 if (PreserveVanillaVisuals ||
                     IsDynamicResScaleEnabled ||
                     IsDecoupledWorldScaleEnabled ||
-                    LauncherRenderResolutionPercent < 85)
+                    LauncherRenderResolutionPercent < 60)
                 {
                     return EffectResolutionScaleMode.Full;
                 }
 
                 // Auto always stays Full (100% sharp native resolution) so the world is never unexpectedly blurred;
-                // Half is strictly manual opt-in for extreme low-end GPU fill-rate relief.
+                // ThreeQuarter (75%) and Half (50%) are manual opt-in modes for GPU fill-rate relief.
+                if (EffectResolutionScale == EffectResolutionScaleMode.ThreeQuarter)
+                    return EffectResolutionScaleMode.ThreeQuarter;
                 if (EffectResolutionScale == EffectResolutionScaleMode.Half)
                     return EffectResolutionScaleMode.Half;
 
@@ -396,7 +398,9 @@ namespace UltraOptimizer
             }
         }
 
-        public static bool UseHalfResModEffects => EffectiveEffectResolutionScale == EffectResolutionScaleMode.Half;
+        public static bool UseHalfResModEffects =>
+            EffectiveEffectResolutionScale == EffectResolutionScaleMode.Half ||
+            EffectiveEffectResolutionScale == EffectResolutionScaleMode.ThreeQuarter;
 
         public static TrailAfterimageMode EffectiveProjectileAfterimages
         {

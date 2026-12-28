@@ -223,9 +223,13 @@ namespace UltraOptimizer.Systems
                 return;
             }
 
-            // Use 75% x 75% (~44% fewer pixels shaded) to keep tiles/sprites readable instead of blurry 50%
-            int targetW = Math.Max(64, (srcW * 3) / 4);
-            int targetH = Math.Max(64, (srcH * 3) / 4);
+            EffectResolutionScaleMode scaleMode = OptimizerCache.EffectiveEffectResolutionScale;
+            int targetW = scaleMode == EffectResolutionScaleMode.ThreeQuarter
+                ? Math.Max(64, (srcW * 3) / 4)
+                : Math.Max(64, srcW / 2);
+            int targetH = scaleMode == EffectResolutionScaleMode.ThreeQuarter
+                ? Math.Max(64, (srcH * 3) / 4)
+                : Math.Max(64, srcH / 2);
             if (!EnsureHalfTargets(gd, targetW, targetH))
             {
                 orig(self, finalTexture, screenTarget1, screenTarget2, clearColor);

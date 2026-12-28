@@ -150,7 +150,8 @@ namespace UltraOptimizer
     {
         Auto,
         Full,
-        Half
+        Half,
+        ThreeQuarter
     }
 
     public enum FrameSkipOverrideMode
