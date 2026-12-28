@@ -102,6 +102,7 @@ namespace UltraOptimizer
         public static bool IsLauncherUncapped;
         public static bool IsDynamicResScaleEnabled;
         public static bool IsDecoupledWorldScaleEnabled;
+        public static int LauncherRenderResolutionPercent = 100;
         public static bool GlobalNpcItemSkippedAtLoad;
         public static bool BossAddLightHookLoaded;
         public static bool BossAddLightVec2Only;
@@ -384,7 +385,7 @@ namespace UltraOptimizer
                 if (EffectResolutionScale != EffectResolutionScaleMode.Auto)
                     return EffectResolutionScale;
 
-                if (IsCalmFlagshipOrPC)
+                if (IsCalmFlagshipOrPC || LauncherRenderResolutionPercent < 85)
                     return EffectResolutionScaleMode.Full;
 
                 DeviceProfileMode eff = EffectiveProfile;
@@ -1132,6 +1133,7 @@ namespace UltraOptimizer
         public static bool ShouldYieldMobilePerfOtherPlayerProjVisuals => ShouldCooperateWithMobilePerf && MobilePerfHideOtherPlayersAttacks;
         public static bool ShouldYieldMobilePerfLightingCadence =>
             ShouldCooperateWithMobilePerf &&
+            !HasHighFpsSupport &&
             (MobilePerfLightingBudget > 1 || MobilePerfThermalLightingStep || MobilePerfBlurLightInBackground);
 
         // Load-time MobilePerfSuite abort visibility (evaluated once during PostSetupContent; zero per-tick cost)
@@ -1355,6 +1357,12 @@ namespace UltraOptimizer
                     string.Equals(Environment.GetEnvironmentVariable("TML_DYNAMIC_RES_SCALE"), "1", StringComparison.Ordinal);
                 IsDecoupledWorldScaleEnabled = IsMobileLauncher &&
                     string.Equals(Environment.GetEnvironmentVariable("TML_DECOUPLED_WORLD_SCALE"), "1", StringComparison.Ordinal);
+                string renderResEnv = Environment.GetEnvironmentVariable("TML_RENDER_RESOLUTION_PERCENT");
+                LauncherRenderResolutionPercent = IsMobileLauncher &&
+                    !string.IsNullOrWhiteSpace(renderResEnv) &&
+                    int.TryParse(renderResEnv.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedResPct)
+                    ? Math.Clamp(parsedResPct, 25, 100)
+                    : 100;
 
                 bool? liveSuiteActive = TryReadLiveMobilePerfActive(mobilePatchesAsm);
                 if (liveSuiteActive.HasValue)
@@ -2791,6 +2799,7 @@ namespace UltraOptimizer
             IsLauncherUncapped = false;
             IsDynamicResScaleEnabled = false;
             IsDecoupledWorldScaleEnabled = false;
+            LauncherRenderResolutionPercent = 100;
             GlobalNpcItemSkippedAtLoad = false;
             BossAddLightHookLoaded = false;
             BossAddLightVec2Only = false;

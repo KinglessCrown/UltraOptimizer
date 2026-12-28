@@ -14,6 +14,12 @@ UltraOptimizer is engineered to keep heavy modded Terraria playable and stable o
 [*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (46 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
 [/list]
 
+[h2]Changelog - v5.1.0.2 (tML Pocket Launcher 0.2.2 Compatibility &amp; Lighting Polish)[/h2]
+[list]
+[*][b]tML Pocket Launcher 0.2.2 Full Compatibility Polish:[/b] Reads static [code]TML_RENDER_RESOLUTION_PERCENT[/code] so [code]EffectResolutionScale=Auto[/code] automatically yields below 85% static render resolution (preventing double-downscaling alongside DRS and [code]DecoupledWorldScale[/code]). Verified zero hook conflicts with 0.2.2's new Ultra tier, [code]LazyTextures[/code], [code]ReplayEntityDraws[/code], [code]SplitTicks[/code], and GLES3/Vulkan flags.
+[*][b]HighFPSSupport + MobilePerfSuite Lighting Fix:[/b] Fixed a double-yield gap where [code]MobilePerfSuite[/code] skipped [code]DoLightTiles[/code] when [code]HighFPSSupport[/code] was installed while UltraOptimizer also yielded [code]LightingUpdateRate[/code] — ensuring your chosen [code]LightingUpdateRate[/code] ([code]Half[/code]/[code]Third[/code]) stays active cleanly.
+[/list]
+
 [h2]Changelog - v5.1.0.1 (Half-Res Shader, Preloader &amp; A/B Benchmark Hardening)[/h2]
 [list]
 [*][b]Half-Res Shader Mod Compatibility &amp; GLES3 Safety ([code]HalfResEffectRtSystem[/code]):[/b] Moved hook to innermost priority (-500) so other mods' [code]On_FilterManager.EndCapture[/code] hooks always see native targets, deferred [code]FilterManager.OnPostDraw[/code] until after upscaling back to [code]finalTexture[/code] so mod overlays stay 100% native resolution, verified at least one filter is actually visible and above priority threshold before downsampling, added Camera Mode ([code]CaptureManager.Instance.IsCapturing[/code]) guard, and unbound [code]GraphicsDevice.Textures[0][/code] after each pass to prevent GLES3/ANGLE FBO feedback loops.
