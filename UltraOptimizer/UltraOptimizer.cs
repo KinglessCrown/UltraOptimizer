@@ -8,6 +8,7 @@ namespace UltraOptimizer
         {
             UltraOptimizerConfig.ClearInstance();
             OptimizerCache.Reset();
+            PatchHealthRegistry.Reset();
         }
     }
 }

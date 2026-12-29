@@ -1,9 +1,11 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.Graphics.Effects;
 using Terraria.ModLoader;
@@ -19,8 +21,9 @@ namespace UltraOptimizer.Systems
     ///    0 GravitationalLens_Proj exist.
     /// 3. PlayerTarget lossless idle bypass: skips full RT bind + duplicate player rendering + 2 LINQ scans
     ///    every frame outside Shadow Forest / TimeFrozenDebuff (preserving canUseTarget = true for lighting/hair).
-    /// 4. RenderTargetManager lossless idle bypass: skips GetRenderTargets/SetRenderTargets and 2x DrawNPCs
-    ///    SpriteBatch flushes/frame when BasicLayer.Sprites.Count == 0.
+    /// 4. RenderTargetManager lossless idle bypass + VRAM leak fix: skips GetRenderTargets/SetRenderTargets and
+    ///    2x DrawNPCs SpriteBatch flushes/frame when BasicLayer.Sprites.Count == 0, and disposes replaced
+    ///    RenderTarget2D instances in UpdateRenderTargets() to stop VRAM leaks on resize/zoom/reload.
     /// 5. AdditiveCallManager zero-alloc idle skip: skips per-frame List allocation + 1,000-slot null scan
     ///    when no IDrawAdditive projectile/NPC or manual call is active.
     /// 6. HikariteSky.Draw empty depth-slice skip (saves 4-5 Immediate shader flushes/frame while active).
@@ -29,6 +32,7 @@ namespace UltraOptimizer.Systems
     /// </summary>
     public class RedemptionOptimizerSystem : ModSystem
     {
+        private static readonly List<IDisposable> _ownedHooks = new();
         private static bool _active;
 
         // 1. TimeDistortionTarget
@@ -47,8 +51,11 @@ namespace UltraOptimizer.Systems
         private static Func<Player, bool> _getInShadowForest;
         private static Action<bool> _setPlayerCanUseTarget;
 
-        // 4. RenderTargetManager
+        // 4. RenderTargetManager (idle skip + replaced RenderTarget2D leak disposal)
         private static Func<object, int> _getBasicLayerSpritesCount;
+        private static Func<object, RenderTarget2D>[] _rtTargetGetters;
+        private static RenderTarget2D[] _prevTargetsScratch;
+        private static bool _inUpdateRenderTargets;
 
         // 5. AdditiveCallManager
         private static ulong _additiveProjFlag;
@@ -86,21 +93,27 @@ namespace UltraOptimizer.Systems
                 return;
 
             Assembly redeAsm = redeMod.Code;
-            int hooked = 0;
+            int idleHooked = 0;
 
-            hooked += SetupTimeDistortionSkip(redeMod, redeAsm);
-            hooked += SetupBlackholeSkip(redeMod, redeAsm);
-            hooked += SetupPlayerTargetSkip(redeMod, redeAsm);
-            hooked += SetupRenderTargetManagerSkip(redeAsm);
-            hooked += SetupAdditiveCallSkip(redeAsm);
-            hooked += SetupHikariteSkySkip(redeAsm);
+            idleHooked += SetupTimeDistortionSkip(redeMod, redeAsm);
+            idleHooked += SetupBlackholeSkip(redeMod, redeAsm);
+            idleHooked += SetupPlayerTargetSkip(redeMod, redeAsm);
+            idleHooked += SetupRenderTargetManagerSkip(redeAsm);
+            idleHooked += SetupAdditiveCallSkip(redeAsm);
+            idleHooked += SetupHikariteSkySkip(redeAsm);
+
+            if (idleHooked > 0)
+                PatchHealthRegistry.RecordActive("Redemption.IdleHooks", "Redemption", idleHooked);
+
+            int rtLeakHooks = SetupFreeReplacedTargets(redeAsm);
+            int hooked = idleHooked + rtLeakHooks;
             bool cfgBound = BindClientConfig(redeAsm);
 
             if (hooked > 0 || cfgBound)
             {
                 _active = true;
                 Mod.Logger.Info(
-                    $"RedemptionOpt: active ({hooked} hook(s), clientConfig={cfgBound}).");
+                    $"RedemptionOpt: active ({hooked} hook(s): idle={idleHooked}, rtLeakFix={rtLeakHooks}, clientConfig={cfgBound}).");
             }
         }
 
@@ -488,6 +501,148 @@ namespace UltraOptimizer.Systems
             orig(self, sb);
         }
 
+        private int SetupFreeReplacedTargets(Assembly redeAsm)
+        {
+            using var group = new AtomicPatchGroup();
+            try
+            {
+                const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                Type rtmType = redeAsm.GetType("Redemption.Effects.RenderTargets.RenderTargetManager");
+                if (rtmType == null)
+                {
+                    group.Rollback("Redemption.FreeReplacedTargets", "Redemption", "RenderTargetManager type not found", Mod);
+                    return 0;
+                }
+
+                MethodInfo updateRt = rtmType.GetMethod("UpdateRenderTargets", iFlags, null, Type.EmptyTypes, null);
+                if (updateRt == null || updateRt.ReturnType != typeof(void))
+                {
+                    group.Rollback("Redemption.FreeReplacedTargets", "Redemption", "UpdateRenderTargets() signature not found", Mod);
+                    return 0;
+                }
+
+                string[] layerFieldNames = { "BasicLayer", "EmberLayer", "ShieldLayer" };
+                string[] targetFieldNames = { "Target", "EffectTarget" };
+                List<Func<object, RenderTarget2D>> getters = new(6);
+
+                for (int l = 0; l < layerFieldNames.Length; l++)
+                {
+                    FieldInfo layerField = rtmType.GetField(layerFieldNames[l], iFlags);
+                    if (layerField == null)
+                        continue;
+
+                    Type layerType = layerField.FieldType;
+                    for (int t = 0; t < targetFieldNames.Length; t++)
+                    {
+                        FieldInfo rtField = layerType.GetField(targetFieldNames[t], iFlags);
+                        if (rtField != null && typeof(RenderTarget2D).IsAssignableFrom(rtField.FieldType))
+                        {
+                            getters.Add(CompileLayerTargetGetter(rtmType, layerField, rtField));
+                        }
+                    }
+                }
+
+                if (getters.Count == 0)
+                {
+                    group.Rollback("Redemption.FreeReplacedTargets", "Redemption", "layer RenderTarget2D fields not found", Mod);
+                    return 0;
+                }
+
+                _rtTargetGetters = getters.ToArray();
+                _prevTargetsScratch = new RenderTarget2D[_rtTargetGetters.Length];
+                _inUpdateRenderTargets = false;
+
+                Hook hook = new Hook(updateRt, (Action<Action<object>, object>)OnUpdateRenderTargets);
+                group.Add(hook);
+                return group.Commit("Redemption.FreeReplacedTargets", "Redemption", _ownedHooks, $"{_rtTargetGetters.Length} RT slot(s)");
+            }
+            catch (Exception ex)
+            {
+                _rtTargetGetters = null;
+                _prevTargetsScratch = null;
+                _inUpdateRenderTargets = false;
+                group.Rollback("Redemption.FreeReplacedTargets", "Redemption", ex.Message, Mod);
+                return 0;
+            }
+        }
+
+        private static Func<object, RenderTarget2D> CompileLayerTargetGetter(Type rtmType, FieldInfo layerField, FieldInfo rtField)
+        {
+            ParameterExpression pObj = Expression.Parameter(typeof(object), "self");
+            ParameterExpression layerVar = Expression.Variable(layerField.FieldType, "layer");
+            Expression body = Expression.Block(
+                new[] { layerVar },
+                Expression.Assign(layerVar, Expression.Field(Expression.Convert(pObj, rtmType), layerField)),
+                Expression.Condition(
+                    Expression.Equal(layerVar, Expression.Constant(null, layerField.FieldType)),
+                    Expression.Constant(null, typeof(RenderTarget2D)),
+                    Expression.Convert(Expression.Field(layerVar, rtField), typeof(RenderTarget2D))));
+            return Expression.Lambda<Func<object, RenderTarget2D>>(body, pObj)
+                .Compile(OptimizerCache.PreferInterpretedExpressions);
+        }
+
+        private static void OnUpdateRenderTargets(Action<object> orig, object self)
+        {
+            Func<object, RenderTarget2D>[] getters = _rtTargetGetters;
+            RenderTarget2D[] scratch = _prevTargetsScratch;
+            if (!OptimizerCache.ConfigLoaded || self == null || getters == null || scratch == null ||
+                scratch.Length < getters.Length || _inUpdateRenderTargets)
+            {
+                orig(self);
+                return;
+            }
+
+            _inUpdateRenderTargets = true;
+            try
+            {
+                for (int i = 0; i < getters.Length; i++)
+                    scratch[i] = getters[i](self);
+
+                orig(self);
+
+                for (int i = 0; i < getters.Length; i++)
+                {
+                    RenderTarget2D oldRt = scratch[i];
+                    scratch[i] = null;
+                    if (oldRt == null || oldRt.IsDisposed)
+                        continue;
+
+                    RenderTarget2D newRt = getters[i](self);
+                    if (!ReferenceEquals(oldRt, newRt))
+                        DisposeRenderTargetSafe(oldRt);
+                }
+            }
+            finally
+            {
+                for (int i = 0; i < scratch.Length; i++)
+                    scratch[i] = null;
+                _inUpdateRenderTargets = false;
+            }
+        }
+
+        private static void DisposeRenderTargetSafe(RenderTarget2D rt)
+        {
+            if (rt == null || rt.IsDisposed)
+                return;
+
+            if (Program.IsMainThread)
+            {
+                try { rt.Dispose(); } catch { }
+            }
+            else
+            {
+                Main.QueueMainThreadAction(() =>
+                {
+                    try
+                    {
+                        if (!rt.IsDisposed)
+                            rt.Dispose();
+                    }
+                    catch { }
+                });
+            }
+        }
+
         private int SetupAdditiveCallSkip(Assembly redeAsm)
         {
             try
@@ -779,6 +934,12 @@ namespace UltraOptimizer.Systems
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+
             RestoreClientConfig();
             _active = false;
             _timeDistortionDustType = -1;
@@ -792,6 +953,9 @@ namespace UltraOptimizer.Systems
             _getInShadowForest = null;
             _setPlayerCanUseTarget = null;
             _getBasicLayerSpritesCount = null;
+            _rtTargetGetters = null;
+            _prevTargetsScratch = null;
+            _inUpdateRenderTargets = false;
             _additiveProjFlag = 0UL;
             _additiveNpcFlag = 0UL;
             _getManualAdditiveCalls = null;

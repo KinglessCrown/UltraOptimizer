@@ -1,16 +1,30 @@
-UltraOptimizer v5.1.0.4 - Targeted Throttling, Half-Res Shaders, Boss Preloading & A/B Bench
+UltraOptimizer v5.1.1.0 - Fail-Safe Patch Health & Deep Lossless Mod Fixes
 Client-side FPS, frame-pacing, and boss optimizer for Android, iOS, and PC.
 
 Features:
-- Smart Performance Intelligence & Mobile GPU Engine (v5.1.0.4):
+- Fail-Safe Patch Health & Deep Lossless Mod Fixes (v5.1.1.0):
+  - Centralized Patch Health Registry & Atomic Rollback (/uo patches): tracks
+    every registered patch as Active, Yielded, AutoDisabled (update-safe), or
+    Tripped. Multi-hook patches roll back atomically if a target mod updates
+    and changes a signature or IL pattern, preventing half-installed hooks.
+  - Infernum Mode Lossless Speedups: caches Texture2D.GetData() pixel masks in
+    Utilities.CreateMetaballsFromTexture to eliminate GPU-to-CPU pipeline stalls
+    (bounded & world-cleared), and replaces O(N^2) lazy-LINQ enumeration in
+    PrimitiveTrailCopy.GetTrailPoints with an O(N) pooled List<Vector2> buffer.
+  - Wrath of the Gods Lossless Speedups: replaces per-tile LINQ OrderBy+First
+    allocations in GenesisGrassTargetManager with a zero-alloc O(N) scan and
+    adds a zoom-aware viewport GenesisGrass check to skip 8x MSAA RT work off-screen.
+  - Mod of Redemption VRAM Leak Fix: disposes replaced RenderTarget2D instances
+    during RenderTargetManager.UpdateRenderTargets on resize/zoom/reload.
+- Smart Performance Intelligence & Mobile GPU Engine (v5.1.0.0 - v5.1.0.4):
   - Targeted Bottleneck Throttling (/uo targeted, /uo hotspots): evaluates 6 live
     cosmetic buckets (Dust, Mod Particles, Parallax, Afterimages, Debuff FX, Gore)
     at 4 Hz and steps down only the slowest bottleneck during FPS dips while
     shielding cool/idle visuals from unnecessary downgrades.
-  - Scoped Half-Resolution Effect Shaders (/uo effectres: Auto/Full/Half): renders
-    active full-screen FilterManager shader passes at 50% resolution (4x fewer
-    pixels shaded) and bilinear-stretches back while keeping HUD, text, and
-    non-shader frames 100% native sharpness (auto-yields to DRS/DecoupledWorldScale).
+  - Scoped Screen Shader Scaling (/uo effectres: Auto/Full/75/Half): renders
+    active full-screen FilterManager shader passes at 75% or 50% scale on opt-in
+    while keeping Auto 100% sharp, HUD/text native, and modded ScreenShaderData
+    subclasses bypassed cleanly (auto-yields to DRS/DecoupledWorldScale/TML_RENDER_RESOLUTION_PERCENT).
   - Budgeted Boss Preloading (/uo preload): asynchronously preloads boss NPC &
     projectile textures (AssetRequestMode.AsyncLoad) and warms shaders (<= 1.2ms/tick)
     when holding a boss summon item or on boss spawn to reduce first-attack stutter.

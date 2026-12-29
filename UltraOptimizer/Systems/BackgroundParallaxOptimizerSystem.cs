@@ -116,8 +116,10 @@ namespace UltraOptimizer.Systems
             if (TryAddHook(typeof(AmbienceServer).GetMethod("Update", iFlags, null, Type.EmptyTypes, null), (HookAmbienceUpdate)OnAmbienceServerUpdate))
                 miscHooks++;
 
-            if (farHooks + midCloseHooks + miscHooks > 0)
+            int totalHooks = farHooks + midCloseHooks + miscHooks;
+            if (totalHooks > 0)
             {
+                PatchHealthRegistry.RecordActive("Core.BackgroundParallax", "Terraria", totalHooks);
                 Mod.Logger.Info(
                     $"BackgroundParallaxOpt: active (farLayerHooks={farHooks}, midCloseLayerHooks={midCloseHooks}, sunAnimAmbHooks={miscHooks}; zero MobilePerfSuite BG overlap).");
             }

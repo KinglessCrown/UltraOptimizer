@@ -100,7 +100,10 @@ namespace UltraOptimizer.Systems
                     new[] { typeof(RenderTarget2D), typeof(RenderTarget2D), typeof(RenderTarget2D), typeof(Color) },
                     null);
                 if (endCapture == null || endCapture.ReturnType != typeof(void))
+                {
+                    PatchHealthRegistry.RecordAutoDisabled("Core.HalfResEffects", "Terraria", "FilterManager.EndCapture not found", Mod);
                     return;
+                }
 
                 FieldInfo activeFiltersField = fmType.GetField("_activeFilters", iFlags);
                 if (activeFiltersField != null && activeFiltersField.FieldType == typeof(LinkedList<Filter>))
@@ -132,11 +135,13 @@ namespace UltraOptimizer.Systems
                 // Priority -500 (innermost): other mods' EndCapture hooks (priority 0) see native screenTarget/finalTexture
                 var order = new DetourConfig("UltraOptimizer.HalfResEffects", priority: -500);
                 _endCaptureHook = new Hook(endCapture, (HookEndCapture)OnFilterManagerEndCapture, order);
-                Mod.Logger.Info("HalfResEffectRt: FilterManager.EndCapture scoped half-res shader pass ready (50% scale on visible filters).");
+                PatchHealthRegistry.RecordActive("Core.HalfResEffects", "Terraria", 1);
+                Mod.Logger.Info("HalfResEffectRt: FilterManager.EndCapture scoped scaled shader pass ready (75%/50% on visible filters).");
             }
             catch (Exception ex)
             {
                 Mod.Logger.Warn($"HalfResEffectRt hook skipped: {ex.Message}");
+                PatchHealthRegistry.RecordAutoDisabled("Core.HalfResEffects", "Terraria", ex.Message, Mod);
                 _endCaptureHook = null;
             }
         }

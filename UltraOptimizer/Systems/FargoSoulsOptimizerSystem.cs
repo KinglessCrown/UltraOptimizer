@@ -137,6 +137,13 @@ namespace UltraOptimizer.Systems
             OptimizerCache.FargoSoulsHooksInstalled = totalHooks;
             OptimizerCache.FargoDirectTrailHookLoaded = trailHooks > 0;
 
+            if (totalHooks > 0)
+                PatchHealthRegistry.RecordActive("Fargo.SoulsOpt", "FargowiltasSouls", totalHooks);
+            if (trailHooks > 0)
+                PatchHealthRegistry.RecordActive("Fargo.DirectTrails", "FargowiltasSouls", trailHooks + offscreenGuards);
+            else if (daybreakAsm != null)
+                PatchHealthRegistry.RecordAutoDisabled("Fargo.DirectTrails", "FargowiltasSouls", "RenderTrail signature changed", Mod);
+
             if (_fargoConfigType != null)
                 OptimizerCache.RegisterExternalConfigGuard(RestoreFargoClientConfig, OnExternalConfigSaved);
 

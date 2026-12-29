@@ -14,6 +14,14 @@ UltraOptimizer is engineered to keep heavy modded Terraria playable and stable o
 [*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (46 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
 [/list]
 
+[h2]Changelog - v5.1.1.0 (Fail-Safe Patch Health &amp; Deep Lossless Mod Fixes)[/h2]
+[list]
+[*][b]Centralized Fail-Safe Patch Health &amp; Atomic Rollback ([code]/uo patches[/code]):[/b] Every tracked mod patch now reports live status ([code]Active[/code], [code]Yielded[/code], [code]AutoDisabled (UpdateSafe)[/code], or [code]Tripped[/code]). Multi-hook patches install through an [code]AtomicPatchGroup[/code] that immediately disposes any partial hooks if a target mod updates and changes a method signature or IL pattern.
+[*][b]Infernum Mode GPU Stall &amp; O(N^2) Trail Fixes:[/b] Cached [code]Texture2D.GetData()[/code] pixel masks inside [code]Utilities.CreateMetaballsFromTexture[/code] (eliminating repeated GPU-to-CPU pipeline stalls, bounded to 256 textures and cleared on world unload), and materialized lazy [code]IEnumerable&lt;Vector2&gt;[/code] inputs in [code]PrimitiveTrailCopy.GetTrailPoints[/code] via a re-entrancy-safe pooled [code]List&lt;Vector2&gt;[/code] buffer to turn O(N^2) trail point sampling into O(N).
+[*][b]Wrath of the Gods Genesis Grass O(N) &amp; Off-Screen Fixes:[/b] Replaced per-tile [code]OrderBy(...).First()[/code] LINQ allocations inside [code]GenesisGrassTargetManager[/code] with a zero-alloc O(N) nearest-point scan, and upgraded [code]RenderToGrassTargetWrapper[/code] with a zoom-aware viewport [code]GenesisGrass[/code] check so away-from-Genesis exploration skips the 8x MSAA render target.
+[*][b]Mod of Redemption RenderTarget VRAM Leak Fix:[/b] Disposes replaced [code]RenderTarget2D[/code] instances across [code]BasicLayer[/code]/[code]EmberLayer[/code]/[code]ShieldLayer[/code] during [code]RenderTargetManager.UpdateRenderTargets()[/code] (main-thread safe) to prevent VRAM growth on resolution/zoom changes and reloads.
+[/list]
+
 [h2]Changelog - v5.1.0.4 (75% Screen Shader Scale Option)[/h2]
 [list]
 [*][b]Added Dedicated 75% ([code]ThreeQuarter[/code]) Screen Shader Resolution Option ([code]/uo effectres 75[/code]):[/b] Appended a crisp [b]75%[/b] option (1.8x fewer shaded pixels) alongside [b]Auto[/b] (100% sharp default), [b]Full[/b] (100%), and [b]Half[/b] (true 50%, 4x fewer pixels) without shifting existing saved configs, while keeping the modded [code]ScreenShaderData[/code] glitch bypass and launcher DRS/[code]DecoupledWorldScale[/code] yields active.

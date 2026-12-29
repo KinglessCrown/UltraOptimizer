@@ -1,9 +1,15 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+using MonoMod.Cil;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.ModLoader;
 
@@ -15,7 +21,10 @@ namespace UltraOptimizer.Systems
     /// with strict zero-overlap yielding to tML Pocket Launcher's MobilePerfSuite:
     /// 1. WrathOfTheGods (NoxusBoss):
     ///    - GenesisGrassTargetManager.RenderToGrassTargetWrapper: skips unconditional 8x MSAA + Depth24 + MipMap
-    ///      RT bind + 8,400-tile scan + Dictionary alloc when genesisPoints.Count == 0 (or tiles uninteractable).
+    ///      RT bind + 8,400-tile scan + Dictionary alloc when genesisPoints.Count == 0, tiles uninteractable,
+    ///      or no GenesisGrass tiles are inside the zoom-aware camera viewport.
+    ///    - GenesisGrassTargetManager nearest-point O(N) IL fix: replaces per-tile LINQ OrderBy(...).First()
+    ///      allocation + O(N log N) sort with a zero-alloc O(N) scan.
     ///    - FastParticleSystem dirty-flag idle skip: skips UpdateAll() when no particles were spawned since
     ///      the last empty pass (eliminates 42,000+ struct LINQ scans/tick across 6 empty particle systems).
     ///    - InterfacedEntityDrawSystem.DrawInterfaceProjectiles: zero-alloc bool[] type-table idle skip
@@ -34,9 +43,18 @@ namespace UltraOptimizer.Systems
     /// </summary>
     public class CalamityEcosystemIdleSystem : ModSystem
     {
+        private static readonly List<IDisposable> _ownedHooks = new();
+
         // ---- WotG GenesisGrassTargetManager ----
         private static Func<int> _getGenesisPointsCount;
         private static Func<bool> _getTilesUninteractable;
+        private static int _genesisGrassTileType = -1;
+        private static uint _genesisGrassScanTick = uint.MaxValue;
+        private static int _genesisGrassScanX0 = int.MinValue;
+        private static int _genesisGrassScanY0 = int.MinValue;
+        private static int _genesisGrassScanX1 = int.MinValue;
+        private static int _genesisGrassScanY1 = int.MinValue;
+        private static bool _genesisGrassOnScreen;
 
         // ---- WotG FastParticleSystem dirty tracking ----
         private static readonly HashSet<object> DirtyFastParticleSystems = new(16);
@@ -101,6 +119,13 @@ namespace UltraOptimizer.Systems
             int calHooks = SetupCalamityIdleHooks();
             int wotmHooks = SetupWotmIdleHooks();
 
+            if (wotgHooks > 0)
+                PatchHealthRegistry.RecordActive("WotG.EcosystemIdle", "NoxusBoss", wotgHooks);
+            if (calHooks > 0)
+                PatchHealthRegistry.RecordActive("Calamity.EcosystemIdle", "CalamityMod", calHooks);
+            if (wotmHooks > 0)
+                PatchHealthRegistry.RecordActive("WoTM.EcosystemIdle", "WoTM", wotmHooks);
+
             if (wotgHooks > 0 || calHooks > 0 || wotmHooks > 0)
             {
                 Mod.Logger.Info(
@@ -122,6 +147,7 @@ namespace UltraOptimizer.Systems
             int hooked = 0;
 
             // 1a. GenesisGrassTargetManager.RenderToGrassTargetWrapper (8x MSAA + Depth24 RT skip)
+            //     + O(N) nearest-grass IL fix
             try
             {
                 Type grassMgr = asm.GetType("NoxusBoss.Content.Tiles.GenesisComponents.GenesisGrassTargetManager");
@@ -129,6 +155,9 @@ namespace UltraOptimizer.Systems
                 Type tileDis = asm.GetType("NoxusBoss.Core.World.TileDisabling.TileDisablingSystem");
                 MethodInfo renderWrap = grassMgr?.GetMethod("RenderToGrassTargetWrapper", sFlags, null, Type.EmptyTypes, null);
                 FieldInfo pointsField = growSys?.GetField("genesisPoints", sFlags);
+                if (noxusMod.TryFind<ModTile>("GenesisGrass", out ModTile ggTile))
+                    _genesisGrassTileType = ggTile.Type;
+
                 if (renderWrap != null && renderWrap.ReturnType == typeof(void) && pointsField != null)
                 {
                     _getGenesisPointsCount = CompileStaticCollectionCount(pointsField);
@@ -148,6 +177,9 @@ namespace UltraOptimizer.Systems
                         hooked++;
                     }
                 }
+
+                if (grassMgr != null)
+                    hooked += SetupWotgNearestGrassFix(grassMgr);
             }
             catch (Exception ex)
             {
@@ -459,9 +491,290 @@ namespace UltraOptimizer.Systems
                     return;
                 if (_getTilesUninteractable != null && _getTilesUninteractable())
                     return;
+                if (_genesisGrassTileType >= 0 && !HasGenesisGrassOnScreen())
+                    return;
             }
 
             orig();
+        }
+
+        private static bool HasGenesisGrassOnScreen()
+        {
+            int targetTile = _genesisGrassTileType;
+            if (targetTile < 0 || Main.maxTilesX <= 0 || Main.maxTilesY <= 0 || Main.tile.Width <= 0 || Main.tile.Height <= 0)
+                return true;
+
+            float zoomX = Math.Max(0.25f, Math.Abs(Main.GameViewMatrix.Zoom.X));
+            float zoomY = Math.Max(0.25f, Math.Abs(Main.GameViewMatrix.Zoom.Y));
+            float halfW = (Main.screenWidth * 0.5f) / zoomX;
+            float halfH = (Main.screenHeight * 0.5f) / zoomY;
+            float centerX = Main.screenPosition.X + Main.screenWidth * 0.5f;
+            float centerY = Main.screenPosition.Y + Main.screenHeight * 0.5f;
+
+            const int padTiles = 10;
+            int x0 = Math.Max(0, (int)((centerX - halfW) / 16f) - padTiles);
+            int x1 = Math.Min(Main.maxTilesX - 1, (int)((centerX + halfW) / 16f) + padTiles);
+            int y0 = Math.Max(0, (int)((centerY - halfH) / 16f) - padTiles);
+            int y1 = Math.Min(Main.maxTilesY - 1, (int)((centerY + halfH) / 16f) + padTiles);
+
+            uint tick = Main.GameUpdateCount;
+            if (tick == _genesisGrassScanTick &&
+                x0 == _genesisGrassScanX0 && y0 == _genesisGrassScanY0 &&
+                x1 == _genesisGrassScanX1 && y1 == _genesisGrassScanY1)
+            {
+                return _genesisGrassOnScreen;
+            }
+
+            // Re-use stationary scan result for up to 4 ticks (~66ms) when viewport bounds are unchanged
+            if (unchecked(tick - _genesisGrassScanTick) < 4u &&
+                x0 == _genesisGrassScanX0 && y0 == _genesisGrassScanY0 &&
+                x1 == _genesisGrassScanX1 && y1 == _genesisGrassScanY1)
+            {
+                return _genesisGrassOnScreen;
+            }
+
+            _genesisGrassScanTick = tick;
+            _genesisGrassScanX0 = x0;
+            _genesisGrassScanY0 = y0;
+            _genesisGrassScanX1 = x1;
+            _genesisGrassScanY1 = y1;
+
+            bool found = false;
+            for (int x = x0; x <= x1 && !found; x++)
+            {
+                for (int y = y0; y <= y1; y++)
+                {
+                    Tile t = Main.tile[x, y];
+                    if (t.HasTile && t.TileType == targetTile)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+
+            _genesisGrassOnScreen = found;
+            return found;
+        }
+
+        private int SetupWotgNearestGrassFix(Type grassMgr)
+        {
+            using var group = new AtomicPatchGroup();
+            try
+            {
+                MethodInfo nearestMethod = typeof(CalamityEcosystemIdleSystem).GetMethod(
+                    nameof(NearestVector2ByKey),
+                    BindingFlags.Static | BindingFlags.Public);
+                if (nearestMethod == null)
+                {
+                    group.Rollback("WotG.NearestGrassLinear", "NoxusBoss", "helper method missing", Mod);
+                    return 0;
+                }
+
+                const BindingFlags mFlags = BindingFlags.Public | BindingFlags.NonPublic |
+                    BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
+                List<Type> typesToScan = new(8) { grassMgr };
+                Type[] nested = grassMgr.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic);
+                if (nested != null)
+                {
+                    for (int i = 0; i < nested.Length; i++)
+                    {
+                        if (nested[i] != null && !nested[i].IsGenericTypeDefinition)
+                            typesToScan.Add(nested[i]);
+                    }
+                }
+
+                int totalSites = 0;
+                for (int tIdx = 0; tIdx < typesToScan.Count; tIdx++)
+                {
+                    MethodInfo[] methods = typesToScan[tIdx].GetMethods(mFlags);
+                    for (int mIdx = 0; mIdx < methods.Length; mIdx++)
+                    {
+                        MethodInfo candidate = methods[mIdx];
+                        if (candidate.IsAbstract || candidate.IsGenericMethodDefinition || !ContainsEnumerableOrderByCall(candidate))
+                            continue;
+
+                        int methodSites = 0;
+                        ILHook hook = new ILHook(candidate, il =>
+                        {
+                            for (int i = 0; i + 1 < il.Instrs.Count; i++)
+                            {
+                                Instruction orderIns = il.Instrs[i];
+                                Instruction firstIns = il.Instrs[i + 1];
+                                if (!IsOrderByVector2FloatCall(orderIns) || !IsFirstVector2Call(firstIns))
+                                    continue;
+
+                                // Replace OrderBy<Vector2, float> + First<Vector2> in-place:
+                                // [IEnumerable<Vector2>, Func<Vector2, float>] -> call NearestVector2ByKey -> [Vector2]
+                                orderIns.OpCode = OpCodes.Call;
+                                orderIns.Operand = il.Import(nearestMethod);
+                                firstIns.OpCode = OpCodes.Nop;
+                                firstIns.Operand = null;
+                                methodSites++;
+                                i++;
+                            }
+                        });
+
+                        if (methodSites > 0)
+                        {
+                            group.Add(hook);
+                            totalSites += methodSites;
+                        }
+                        else
+                        {
+                            try { hook.Dispose(); } catch { }
+                        }
+                    }
+                }
+
+                if (totalSites == 0 || group.Count == 0)
+                {
+                    group.Rollback("WotG.NearestGrassLinear", "NoxusBoss", "OrderBy+First pattern not found (mod updated)", Mod);
+                    return 0;
+                }
+
+                return group.Commit("WotG.NearestGrassLinear", "NoxusBoss", _ownedHooks, $"{totalSites} site(s)");
+            }
+            catch (Exception ex)
+            {
+                group.Rollback("WotG.NearestGrassLinear", "NoxusBoss", ex.Message, Mod);
+                return 0;
+            }
+        }
+
+        private static bool ContainsEnumerableOrderByCall(MethodInfo method)
+        {
+            byte[] ilBytes;
+            try
+            {
+                ilBytes = method.GetMethodBody()?.GetILAsByteArray();
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (ilBytes == null || ilBytes.Length < 5)
+                return false;
+
+            Type[] typeArgs = method.DeclaringType != null && method.DeclaringType.IsGenericType
+                ? method.DeclaringType.GetGenericArguments()
+                : Type.EmptyTypes;
+            Type[] methodArgs = method.IsGenericMethod
+                ? method.GetGenericArguments()
+                : Type.EmptyTypes;
+
+            for (int i = 0; i <= ilBytes.Length - 5; i++)
+            {
+                if (ilBytes[i] != 0x28) // IL opcode: call
+                    continue;
+
+                int token = BitConverter.ToInt32(ilBytes, i + 1);
+                try
+                {
+                    MethodBase resolved = method.Module.ResolveMethod(token, typeArgs, methodArgs);
+                    if (resolved != null && resolved.Name == "OrderBy" && resolved.DeclaringType == typeof(Enumerable))
+                        return true;
+                }
+                catch
+                {
+                    // Byte 0x28 may occur inside another instruction's operand; ignore non-method tokens.
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsOrderByVector2FloatCall(Instruction ins)
+        {
+            if (ins == null || ins.OpCode != OpCodes.Call)
+                return false;
+            if (ins.Operand is not GenericInstanceMethod gim)
+                return false;
+            if (gim.Name != "OrderBy" || gim.Parameters.Count != 2 || gim.GenericArguments.Count != 2)
+                return false;
+            if (gim.DeclaringType == null || gim.DeclaringType.FullName != "System.Linq.Enumerable")
+                return false;
+            return gim.GenericArguments[0].FullName == "Microsoft.Xna.Framework.Vector2" &&
+                gim.GenericArguments[1].FullName == "System.Single";
+        }
+
+        private static bool IsFirstVector2Call(Instruction ins)
+        {
+            if (ins == null || ins.OpCode != OpCodes.Call)
+                return false;
+            if (ins.Operand is not GenericInstanceMethod gim)
+                return false;
+            if (gim.Name != "First" || gim.Parameters.Count != 1 || gim.GenericArguments.Count != 1)
+                return false;
+            if (gim.DeclaringType == null || gim.DeclaringType.FullName != "System.Linq.Enumerable")
+                return false;
+            return gim.GenericArguments[0].FullName == "Microsoft.Xna.Framework.Vector2";
+        }
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static Vector2 NearestVector2ByKey(IEnumerable<Vector2> source, Func<Vector2, float> keySelector)
+        {
+            if (source == null || keySelector == null)
+                return default;
+
+            if (source is List<Vector2> list)
+            {
+                int count = list.Count;
+                if (count == 0)
+                    return default;
+
+                Vector2 best = list[0];
+                float bestKey = keySelector(best);
+                for (int i = 1; i < count; i++)
+                {
+                    Vector2 item = list[i];
+                    float key = keySelector(item);
+                    if (key < bestKey)
+                    {
+                        bestKey = key;
+                        best = item;
+                    }
+                }
+                return best;
+            }
+
+            if (source is Vector2[] arr)
+            {
+                int count = arr.Length;
+                if (count == 0)
+                    return default;
+
+                Vector2 best = arr[0];
+                float bestKey = keySelector(best);
+                for (int i = 1; i < count; i++)
+                {
+                    Vector2 item = arr[i];
+                    float key = keySelector(item);
+                    if (key < bestKey)
+                    {
+                        bestKey = key;
+                        best = item;
+                    }
+                }
+                return best;
+            }
+
+            bool hasAny = false;
+            Vector2 bestAny = default;
+            float bestKeyAny = float.PositiveInfinity;
+            foreach (Vector2 item in source)
+            {
+                float key = keySelector(item);
+                if (!hasAny || key < bestKeyAny)
+                {
+                    hasAny = true;
+                    bestKeyAny = key;
+                    bestAny = item;
+                }
+            }
+            return bestAny;
         }
 
         private static void OnFastParticleCreateNew(
@@ -1108,10 +1421,22 @@ namespace UltraOptimizer.Systems
             DirtyFastParticleSystems.RemoveWhere(
                 s => s == null || _fastParticleScanHasActive == null || !_fastParticleScanHasActive(s));
             _seaPrismCacheTick = 0;
+            _genesisGrassScanTick = uint.MaxValue;
+            _genesisGrassScanX0 = int.MinValue;
+            _genesisGrassScanY0 = int.MinValue;
+            _genesisGrassScanX1 = int.MinValue;
+            _genesisGrassScanY1 = int.MinValue;
+            _genesisGrassOnScreen = false;
         }
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+
             try { _clearCalMetaballDrawBridge?.Invoke(); } catch { }
             try { _clearCalParticleLayerBridge?.Invoke(); } catch { }
             _clearCalMetaballDrawBridge = null;
@@ -1119,6 +1444,13 @@ namespace UltraOptimizer.Systems
 
             _getGenesisPointsCount = null;
             _getTilesUninteractable = null;
+            _genesisGrassTileType = -1;
+            _genesisGrassScanTick = uint.MaxValue;
+            _genesisGrassScanX0 = int.MinValue;
+            _genesisGrassScanY0 = int.MinValue;
+            _genesisGrassScanX1 = int.MinValue;
+            _genesisGrassScanY1 = int.MinValue;
+            _genesisGrassOnScreen = false;
             DirtyFastParticleSystems.Clear();
             _fastParticleScanHasActive = null;
             _getBloodMoonRainParticleSys = null;

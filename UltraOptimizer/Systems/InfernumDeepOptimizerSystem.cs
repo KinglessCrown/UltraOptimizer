@@ -1,10 +1,15 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+using MonoMod.Cil;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.ModLoader;
@@ -29,10 +34,15 @@ namespace UltraOptimizer.Systems
     ///    after fighting Supreme Calamitas once (FireDrawer.ShouldUpdate is never reset upstream).
     /// 7. HellLavaBackgroundSystem.DrawSpecialLava bug fix: upstream uses `>= 0f` instead of `> 0f`, allocating
     ///    100+ LINQ .ToList()s and drawing invisible double-lava quads every frame in Underworld.
+    /// 8. Utilities.DrawBloomLineTelegraph lossless off-screen &amp; zero-opacity cull.
+    /// 9. Utilities.CreateMetaballsFromTexture GPU-to-CPU Texture2D.GetData() readback cache (bounded, world-cleared).
+    /// 10. PrimitiveTrailCopy.GetTrailPoints O(N^2) lazy-LINQ -> O(N) pooled List buffer fix.
     /// 100% iOS/Android AOT-safe (PreferInterpretedExpressions).
     /// </summary>
     public class InfernumDeepOptimizerSystem : ModSystem
     {
+        private static readonly List<IDisposable> _ownedHooks = new();
+
         // 1. WaterScene & DrawerManager
         private static object _waterSceneInstance;
         private static Type _waterSceneType;
@@ -82,6 +92,15 @@ namespace UltraOptimizer.Systems
         // 9. Utilities.DrawBloomLineTelegraph lossless off-screen & zero-opacity cull
         private static Action _clearBloomLineBridge;
 
+        // 10. Utilities.CreateMetaballsFromTexture Texture2D.GetData() readback cache
+        private const int MaxMetaballMaskCacheEntries = 256;
+        private static readonly Dictionary<Texture2D, Color[]> MetaballMaskCache = new(64);
+        private static readonly List<Texture2D> DisposedMaskPruneScratch = new(16);
+
+        // 11. PrimitiveTrailCopy.GetTrailPoints O(N^2) lazy-LINQ -> O(N) pooled List buffer
+        private static readonly List<Vector2> TrailPointsScratch = new(64);
+        private static bool _trailPointsScratchInUse;
+
         public override bool IsLoadingEnabled(Mod mod)
         {
             return !Main.dedServ && ModLoader.HasMod("InfernumMode");
@@ -98,20 +117,28 @@ namespace UltraOptimizer.Systems
                 return;
 
             Assembly infAsm = infMod.Code;
-            int hooked = 0;
+            int idleHooked = 0;
 
-            hooked += SetupWaterSceneAndDrawerSkip(infAsm);
-            hooked += SetupSealocketSkip(infAsm);
-            hooked += SetupShadowIllusionSkip(infMod, infAsm);
-            hooked += SetupTileLightingAndCrystalThrottle(infAsm);
-            hooked += SetupAewAndScreenOverlaySkips(infMod, infAsm);
-            hooked += SetupFluidSimLeakFix(infAsm);
-            hooked += SetupHellLavaBugFix(infAsm);
-            hooked += SetupBloomLineTelegraphCull(infAsm);
+            idleHooked += SetupWaterSceneAndDrawerSkip(infAsm);
+            idleHooked += SetupSealocketSkip(infAsm);
+            idleHooked += SetupShadowIllusionSkip(infMod, infAsm);
+            idleHooked += SetupTileLightingAndCrystalThrottle(infAsm);
+            idleHooked += SetupAewAndScreenOverlaySkips(infMod, infAsm);
+            idleHooked += SetupFluidSimLeakFix(infAsm);
+            idleHooked += SetupHellLavaBugFix(infAsm);
+            idleHooked += SetupBloomLineTelegraphCull(infAsm);
+
+            if (idleHooked > 0)
+                PatchHealthRegistry.RecordActive("Infernum.DeepIdle", "InfernumMode", idleHooked);
+
+            int maskHooks = SetupMetaballMaskCache(infAsm);
+            int trailHooks = SetupTrailPointsBuffer(infAsm);
+            int hooked = idleHooked + maskHooks + trailHooks;
 
             if (hooked > 0)
             {
-                Mod.Logger.Info($"InfernumDeepOpt: active ({hooked} lossless hook(s)).");
+                Mod.Logger.Info(
+                    $"InfernumDeepOpt: active ({hooked} lossless hook(s): idle={idleHooked}, metaballMask={maskHooks}, trailPoints={trailHooks}).");
             }
         }
 
@@ -948,6 +975,286 @@ namespace UltraOptimizer.Systems
         }
 
         // =====================================================================
+        // 10. Utilities.CreateMetaballsFromTexture GPU-to-CPU GetData() cache
+        // =====================================================================
+        private int SetupMetaballMaskCache(Assembly infAsm)
+        {
+            using var group = new AtomicPatchGroup();
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                Type utilType = infAsm.GetType("InfernumMode.Utilities");
+                if (utilType == null)
+                {
+                    group.Rollback("Infernum.MetaballMaskCache", "InfernumMode", "Utilities type not found", Mod);
+                    return 0;
+                }
+
+                MethodInfo getOrAllocMethod = typeof(InfernumDeepOptimizerSystem).GetMethod(
+                    nameof(GetOrAllocMetaballMask),
+                    BindingFlags.Static | BindingFlags.Public);
+                MethodInfo readOrReuseMethod = typeof(InfernumDeepOptimizerSystem).GetMethod(
+                    nameof(ReadOrReuseMetaballMask),
+                    BindingFlags.Static | BindingFlags.Public);
+                if (getOrAllocMethod == null || readOrReuseMethod == null)
+                {
+                    group.Rollback("Infernum.MetaballMaskCache", "InfernumMode", "helper methods missing", Mod);
+                    return 0;
+                }
+
+                MethodInfo[] allMethods = utilType.GetMethods(sFlags);
+                int patchedMethods = 0;
+                for (int mIdx = 0; mIdx < allMethods.Length; mIdx++)
+                {
+                    MethodInfo candidate = allMethods[mIdx];
+                    if (candidate.Name != "CreateMetaballsFromTexture" || !candidate.IsStatic || candidate.IsGenericMethodDefinition)
+                        continue;
+
+                    ParameterInfo[] ps = candidate.GetParameters();
+                    if (ps.Length < 1 || ps[0].ParameterType != typeof(Texture2D))
+                        continue;
+
+                    bool matched = false;
+                    ILHook hook = new ILHook(candidate, il =>
+                    {
+                        int newarrCount = 0;
+                        int getDataCount = 0;
+                        int newarrIndex = -1;
+                        int getDataIndex = -1;
+                        for (int i = 0; i < il.Instrs.Count; i++)
+                        {
+                            Instruction ins = il.Instrs[i];
+                            if (ins.MatchNewarr<Color>())
+                            {
+                                newarrCount++;
+                                newarrIndex = i;
+                            }
+                            else if (IsSingleArgTexture2DGetDataColor(ins))
+                            {
+                                getDataCount++;
+                                getDataIndex = i;
+                            }
+                        }
+
+                        if (newarrCount != 1 || getDataCount != 1 || newarrIndex >= getDataIndex)
+                            return;
+
+                        ILCursor c = new(il);
+                        if (!c.TryGotoNext(MoveType.Before, ins => ins.MatchNewarr<Color>()))
+                            return;
+
+                        // Mutate newarr Color in-place to preserve any incoming branch labels:
+                        // [int length] -> [int length, Texture2D arg0] -> call GetOrAllocMetaballMask -> [Color[]]
+                        c.Next.OpCode = OpCodes.Ldarg_0;
+                        c.Next.Operand = null;
+                        c.Index++;
+                        c.Emit(OpCodes.Call, il.Import(getOrAllocMethod));
+
+                        if (!c.TryGotoNext(MoveType.Before, IsSingleArgTexture2DGetDataColor))
+                            return;
+
+                        // Mutate callvirt Texture2D.GetData<Color>(Color[]) in-place:
+                        // [Texture2D, Color[]] -> call ReadOrReuseMetaballMask -> []
+                        c.Next.OpCode = OpCodes.Call;
+                        c.Next.Operand = il.Import(readOrReuseMethod);
+                        matched = true;
+                    });
+
+                    if (matched)
+                    {
+                        group.Add(hook);
+                        patchedMethods++;
+                    }
+                    else
+                    {
+                        try { hook.Dispose(); } catch { }
+                    }
+                }
+
+                if (patchedMethods == 0)
+                {
+                    group.Rollback("Infernum.MetaballMaskCache", "InfernumMode", "CreateMetaballsFromTexture IL pattern changed", Mod);
+                    return 0;
+                }
+
+                return group.Commit("Infernum.MetaballMaskCache", "InfernumMode", _ownedHooks, $"{patchedMethods} overload(s)");
+            }
+            catch (Exception ex)
+            {
+                group.Rollback("Infernum.MetaballMaskCache", "InfernumMode", ex.Message, Mod);
+                return 0;
+            }
+        }
+
+        private static bool IsSingleArgTexture2DGetDataColor(Instruction ins)
+        {
+            if (ins == null || (ins.OpCode != OpCodes.Callvirt && ins.OpCode != OpCodes.Call))
+                return false;
+            if (ins.Operand is not MethodReference mr || mr.Name != "GetData" || mr.Parameters.Count != 1)
+                return false;
+            if (mr.DeclaringType == null || mr.DeclaringType.Name != "Texture2D")
+                return false;
+            if (mr is GenericInstanceMethod gim)
+                return gim.GenericArguments.Count == 1 && gim.GenericArguments[0].Name == "Color";
+            return true;
+        }
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static Color[] GetOrAllocMetaballMask(int length, Texture2D texture)
+        {
+            int safeLen = length > 0 ? length : 0;
+            if (OptimizerCache.ConfigLoaded && texture != null && !texture.IsDisposed &&
+                MetaballMaskCache.TryGetValue(texture, out Color[] cached) &&
+                cached != null && cached.Length == safeLen)
+            {
+                return cached;
+            }
+
+            return new Color[safeLen];
+        }
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static void ReadOrReuseMetaballMask(Texture2D texture, Color[] data)
+        {
+            if (texture == null || texture.IsDisposed || data == null)
+                return;
+
+            if (OptimizerCache.ConfigLoaded &&
+                MetaballMaskCache.TryGetValue(texture, out Color[] cached) &&
+                ReferenceEquals(cached, data))
+            {
+                return;
+            }
+
+            texture.GetData(data);
+
+            if (!OptimizerCache.ConfigLoaded)
+                return;
+
+            if (MetaballMaskCache.Count >= MaxMetaballMaskCacheEntries)
+            {
+                DisposedMaskPruneScratch.Clear();
+                foreach (KeyValuePair<Texture2D, Color[]> kv in MetaballMaskCache)
+                {
+                    if (kv.Key == null || kv.Key.IsDisposed)
+                        DisposedMaskPruneScratch.Add(kv.Key);
+                }
+                for (int i = 0; i < DisposedMaskPruneScratch.Count; i++)
+                    MetaballMaskCache.Remove(DisposedMaskPruneScratch[i]);
+                DisposedMaskPruneScratch.Clear();
+
+                if (MetaballMaskCache.Count >= MaxMetaballMaskCacheEntries)
+                    MetaballMaskCache.Clear();
+            }
+
+            MetaballMaskCache[texture] = data;
+        }
+
+        // =====================================================================
+        // 11. PrimitiveTrailCopy.GetTrailPoints O(N^2) lazy-LINQ -> O(N) buffer
+        // =====================================================================
+        private int SetupTrailPointsBuffer(Assembly infAsm)
+        {
+            using var group = new AtomicPatchGroup();
+            try
+            {
+                const BindingFlags anyFlags = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                Type trailType = infAsm.GetType("InfernumMode.Common.Graphics.Primitives.PrimitiveTrailCopy");
+                MethodInfo getPoints = trailType?.GetMethod(
+                    "GetTrailPoints",
+                    anyFlags,
+                    null,
+                    new[] { typeof(IEnumerable<Vector2>), typeof(Vector2), typeof(int) },
+                    null);
+                if (getPoints == null || getPoints.ReturnType != typeof(List<Vector2>))
+                {
+                    group.Rollback("Infernum.TrailPointsBuffer", "InfernumMode", "PrimitiveTrailCopy.GetTrailPoints signature not found", Mod);
+                    return 0;
+                }
+
+                Hook hook = getPoints.IsStatic
+                    ? new Hook(
+                        getPoints,
+                        (Func<Func<IEnumerable<Vector2>, Vector2, int, List<Vector2>>, IEnumerable<Vector2>, Vector2, int, List<Vector2>>)OnGetTrailPointsStatic)
+                    : new Hook(
+                        getPoints,
+                        (Func<Func<object, IEnumerable<Vector2>, Vector2, int, List<Vector2>>, object, IEnumerable<Vector2>, Vector2, int, List<Vector2>>)OnGetTrailPointsInstance);
+                group.Add(hook);
+                return group.Commit("Infernum.TrailPointsBuffer", "InfernumMode", _ownedHooks);
+            }
+            catch (Exception ex)
+            {
+                group.Rollback("Infernum.TrailPointsBuffer", "InfernumMode", ex.Message, Mod);
+                return 0;
+            }
+        }
+
+        private static List<Vector2> OnGetTrailPointsInstance(
+            Func<object, IEnumerable<Vector2>, Vector2, int, List<Vector2>> orig,
+            object self,
+            IEnumerable<Vector2> originalPositions,
+            Vector2 generalOffset,
+            int totalPoints)
+        {
+            if (!OptimizerCache.ConfigLoaded || originalPositions == null || originalPositions is IList<Vector2>)
+                return orig(self, originalPositions, generalOffset, totalPoints);
+
+            if (!_trailPointsScratchInUse)
+            {
+                _trailPointsScratchInUse = true;
+                try
+                {
+                    TrailPointsScratch.Clear();
+                    foreach (Vector2 pos in originalPositions)
+                        TrailPointsScratch.Add(pos);
+                    return orig(self, TrailPointsScratch, generalOffset, totalPoints);
+                }
+                finally
+                {
+                    TrailPointsScratch.Clear();
+                    _trailPointsScratchInUse = false;
+                }
+            }
+
+            List<Vector2> fallback = new(32);
+            foreach (Vector2 pos in originalPositions)
+                fallback.Add(pos);
+            return orig(self, fallback, generalOffset, totalPoints);
+        }
+
+        private static List<Vector2> OnGetTrailPointsStatic(
+            Func<IEnumerable<Vector2>, Vector2, int, List<Vector2>> orig,
+            IEnumerable<Vector2> originalPositions,
+            Vector2 generalOffset,
+            int totalPoints)
+        {
+            if (!OptimizerCache.ConfigLoaded || originalPositions == null || originalPositions is IList<Vector2>)
+                return orig(originalPositions, generalOffset, totalPoints);
+
+            if (!_trailPointsScratchInUse)
+            {
+                _trailPointsScratchInUse = true;
+                try
+                {
+                    TrailPointsScratch.Clear();
+                    foreach (Vector2 pos in originalPositions)
+                        TrailPointsScratch.Add(pos);
+                    return orig(TrailPointsScratch, generalOffset, totalPoints);
+                }
+                finally
+                {
+                    TrailPointsScratch.Clear();
+                    _trailPointsScratchInUse = false;
+                }
+            }
+
+            List<Vector2> fallback = new(32);
+            foreach (Vector2 pos in originalPositions)
+                fallback.Add(pos);
+            return orig(fallback, generalOffset, totalPoints);
+        }
+
+        // =====================================================================
         // Lifecycle & Cleanup
         // =====================================================================
         public override void OnWorldUnload()
@@ -964,10 +1271,25 @@ namespace UltraOptimizer.Systems
             _lastCrystalScanX = int.MinValue;
             _lastCrystalScanY = int.MinValue;
             _lastCrystalScanTick = uint.MaxValue;
+            MetaballMaskCache.Clear();
+            DisposedMaskPruneScratch.Clear();
+            TrailPointsScratch.Clear();
+            _trailPointsScratchInUse = false;
         }
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+
+            MetaballMaskCache.Clear();
+            DisposedMaskPruneScratch.Clear();
+            TrailPointsScratch.Clear();
+            _trailPointsScratchInUse = false;
+
             _clearDrawerBridge?.Invoke();
             _clearDrawerBridge = null;
             _clearHellLavaBridge?.Invoke();

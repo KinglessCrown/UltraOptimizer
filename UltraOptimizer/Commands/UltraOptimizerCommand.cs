@@ -15,7 +15,7 @@ namespace UltraOptimizer.Commands
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "uo";
-        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
+        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | patches | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
         public override string Description => $"Quick runtime toggles and help for UltraOptimizer {GetVersionTag()}.";
 
         internal static string GetVersionTag()
@@ -23,7 +23,7 @@ namespace UltraOptimizer.Commands
             Mod mod = ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>();
             Version v = mod?.Version;
             if (v == null)
-                return "v5.1.0.4";
+                return "v5.1.1.0";
             bool isBeta = mod.DisplayName != null && mod.DisplayName.Contains("Beta", StringComparison.OrdinalIgnoreCase);
             return isBeta ? $"v{v} Beta" : $"v{v}";
         }
@@ -562,6 +562,14 @@ namespace UltraOptimizer.Commands
                     break;
                 }
 
+                case "patches":
+                case "patchhealth":
+                case "health":
+                {
+                    caller.Reply(PatchHealthRegistry.FormatSummary(), AccentColor);
+                    break;
+                }
+
                 case "ab":
                 case "bench":
                 case "abtest":
@@ -1068,10 +1076,11 @@ namespace UltraOptimizer.Commands
             caller.Reply($"  /{prefix} weaponcap [auto|off|light|balanced|strong|minimal] - Friendly Projectile Draw Cap (separate from boss)", HelpLineColor);
             caller.Reply($"  /{prefix} bosscap [auto|off|light|balanced|strong|minimal] - Boss Projectile Draw Cap (>320px clutter only)", HelpLineColor);
             caller.Reply($"  /{prefix} bosssky [full|reduced|off] - Modded Boss Sky Shaders (full=normal, reduced=half-rate, off=disable)", HelpLineColor);
-            caller.Reply($"  /{prefix} effectres [auto|full|half] - Screen Shader Effect Resolution (50% shaders, 4x faster on phones)", HelpLineColor);
+            caller.Reply($"  /{prefix} effectres [auto|full|75|half] - Screen Shader Effect Resolution (Auto=100% sharp, 75%, or 50%)", HelpLineColor);
             caller.Reply($"  /{prefix} preload [on|off] - Toggle budgeted Boss Texture & Shader Preloading", HelpLineColor);
             caller.Reply($"  /{prefix} targeted [on|off] - Toggle Targeted Bottleneck Throttling (slowest cosmetic bucket first)", HelpLineColor);
             caller.Reply($"  /{prefix} hotspots - Show live 6-bucket cosmetic pressure, active targeted deltas & Alloc MB/s", HelpLineColor);
+            caller.Reply($"  /{prefix} patches - Show self-disabling mod patch health (Active / Yielded / AutoDisabled / Tripped)", HelpLineColor);
             caller.Reply($"  /{prefix} ab <feature|suite|stop> [secs] - Built-in ABBA A/B benchmark (1% Low FPS & Alloc MB/s diff)", HelpLineColor);
             caller.Reply($"  /{prefix} fargo [on|off] - Live toggle Optimize Fargo's Souls FX", HelpLineColor);
             caller.Reply($"  /{prefix} fargotrails [on|off] - Live toggle Fargo's Souls Direct Deathrays (0 RT switches)", HelpLineColor);
@@ -1517,7 +1526,7 @@ namespace UltraOptimizer.Commands
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "ou";
-        public override string Usage => "/ou <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
+        public override string Usage => "/ou <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | patches | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
         public override string Description => $"Typo-friendly alias for /uo (UltraOptimizer {UltraOptimizerCommand.GetVersionTag()}).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
