@@ -1367,23 +1367,44 @@ namespace UltraOptimizer.Systems
                 _protectedScreamType = fargoAsm.GetType("FargowiltasSouls.Common.Graphics.Particles.ScreamParticle");
                 _protectedSwordSlashType = fargoAsm.GetType("FargowiltasSouls.Common.Graphics.Particles.ParticleTypes.BroadswordSlashParticle");
 
-                // 1. AddParticleToSystem(IParticle, DrawLayer, bool) - catches ALL 25+ pools & 6 emitters
-                MethodInfo addMethod = gpsType.GetMethod(
+                // 1. AddParticleToSystem(IParticle, DrawLayer, bool[, bool]) - catches ALL 25+ pools & 6 emitters
+                //    v2.0.0.17+ added a 4th bool parameter; support both 4-arg and legacy 3-arg signatures.
+                MethodInfo addMethod4 = gpsType.GetMethod(
                     "AddParticleToSystem",
                     sFlags,
                     null,
-                    new[] { typeof(IParticle), typeof(TDrawLayer), typeof(bool) },
+                    new[] { typeof(IParticle), typeof(TDrawLayer), typeof(bool), typeof(bool) },
                     null);
-                if (addMethod != null && addMethod.ReturnType == typeof(void))
+                if (addMethod4 != null && addMethod4.ReturnType == typeof(void))
                 {
                     try
                     {
                         MonoModHooks.Add(
-                            addMethod,
-                            (Action<Action<IParticle, TDrawLayer, bool>, IParticle, TDrawLayer, bool>)OnAddParticleToSystem);
+                            addMethod4,
+                            (Action<Action<IParticle, TDrawLayer, bool, bool>, IParticle, TDrawLayer, bool, bool>)OnAddParticleToSystem4);
                         hooked++;
                     }
                     catch { }
+                }
+                else
+                {
+                    MethodInfo addMethod3 = gpsType.GetMethod(
+                        "AddParticleToSystem",
+                        sFlags,
+                        null,
+                        new[] { typeof(IParticle), typeof(TDrawLayer), typeof(bool) },
+                        null);
+                    if (addMethod3 != null && addMethod3.ReturnType == typeof(void))
+                    {
+                        try
+                        {
+                            MonoModHooks.Add(
+                                addMethod3,
+                                (Action<Action<IParticle, TDrawLayer, bool>, IParticle, TDrawLayer, bool>)OnAddParticleToSystem);
+                            hooked++;
+                        }
+                        catch { }
+                    }
                 }
 
                 // 2. PrepareTargets() - lossless idle skip
@@ -1554,25 +1575,48 @@ namespace UltraOptimizer.Systems
             TDrawLayer drawLayer,
             bool pixelated)
         {
-            if (particle == null)
+            if (!ShouldAllowParticleSpawn(particle, bypassLimitFlag: false))
                 return;
 
-            if (!_initialized || !OptimizerCache.ConfigLoaded || !OptimizerCache.OptimizeFargoSouls)
-            {
-                _anyActiveHint = true;
-                orig(particle, drawLayer, pixelated);
+            _anyActiveHint = true;
+            orig(particle, drawLayer, pixelated);
+        }
+
+        private static void OnAddParticleToSystem4(
+            Action<IParticle, TDrawLayer, bool, bool> orig,
+            IParticle particle,
+            TDrawLayer drawLayer,
+            bool pixelated,
+            bool extraFlag)
+        {
+            if (!ShouldAllowParticleSpawn(particle, bypassLimitFlag: extraFlag))
                 return;
-            }
+
+            _anyActiveHint = true;
+            orig(particle, drawLayer, pixelated, extraFlag);
+        }
+
+        private static bool ShouldAllowParticleSpawn(IParticle particle, bool bypassLimitFlag)
+        {
+            if (particle == null)
+                return false;
+
+            if (!_initialized || !OptimizerCache.ConfigLoaded || !OptimizerCache.OptimizeFargoSouls)
+                return true;
 
             // Lossless pool-leak fix (active on ALL profiles including High-End):
             // Fargo's AddParticleToSystem returns early when paused/menu/at-limit without calling RestInPool(),
             // permanently leaking ParticlePool<T> slots. Return rejected pooled particles cleanly here.
             if (Main.dedServ || Main.gameMenu || Main.gamePaused ||
-                (_hasLimitBeenReached != null && _hasLimitBeenReached()))
+                (!bypassLimitFlag && _hasLimitBeenReached != null && _hasLimitBeenReached()))
             {
                 ReturnToPool(particle);
-                return;
+                return false;
             }
+
+            // Respect v2.0.0.17+ 4th bool flag (e.g. ignoreLimit/important) by passing straight through.
+            if (bypassLimitFlag)
+                return true;
 
             // Preserve high-end / vanilla / Maximum particle visuals untouched (only leak-fix runs above)
             bool skipCullAndCap = OptimizerCache.ShouldBypassParticlesForCalmPC ||
@@ -1597,7 +1641,7 @@ namespace UltraOptimizer.Systems
                              pos.Y > OptimizerCache.DustMaxY + 80f))
                         {
                             ReturnToPool(particle);
-                            return;
+                            return false;
                         }
                     }
 
@@ -1613,7 +1657,7 @@ namespace UltraOptimizer.Systems
                     if (active + _spawnsThisTick >= cap)
                     {
                         ReturnToPool(particle);
-                        return;
+                        return false;
                     }
 
                     // Smooth deterministic stride on low tiers / heavy stress
@@ -1625,7 +1669,7 @@ namespace UltraOptimizer.Systems
                             if ((unchecked(++_strideCounter) % 3u) != 0u)
                             {
                                 ReturnToPool(particle);
-                                return;
+                                return false;
                             }
                         }
                         else if (pp == ParticleProfileMode.Low)
@@ -1633,7 +1677,7 @@ namespace UltraOptimizer.Systems
                             if ((unchecked(++_strideCounter) & 1u) != 0u)
                             {
                                 ReturnToPool(particle);
-                                return;
+                                return false;
                             }
                         }
                         else if (OptimizerCache.AdaptiveStressHeavy)
@@ -1641,7 +1685,7 @@ namespace UltraOptimizer.Systems
                             if ((unchecked(++_strideCounter) % 3u) == 0u)
                             {
                                 ReturnToPool(particle);
-                                return;
+                                return false;
                             }
                         }
                     }
@@ -1650,8 +1694,7 @@ namespace UltraOptimizer.Systems
                 }
             }
 
-            _anyActiveHint = true;
-            orig(particle, drawLayer, pixelated);
+            return true;
         }
 
         private static void OnPrepareTargets(Action<object> orig, object self)

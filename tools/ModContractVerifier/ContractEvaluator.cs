@@ -633,7 +633,10 @@ internal static class ContractEvaluator
     private static string FormatMethodSignature(MethodDefinition m)
     {
         string staticTag = m.IsStatic ? "static " : "instance ";
-        string p = string.Join(", ", m.Parameters.Select(x => NormalizeTypeName(x.ParameterType.FullName)));
+        string p = string.Join(", ", m.Parameters.Select(x =>
+            string.IsNullOrEmpty(x.Name)
+                ? NormalizeTypeName(x.ParameterType.FullName)
+                : $"{NormalizeTypeName(x.ParameterType.FullName)} {x.Name}"));
         return $"{staticTag}{NormalizeTypeName(m.ReturnType.FullName)} {m.Name}({p})";
     }
 }

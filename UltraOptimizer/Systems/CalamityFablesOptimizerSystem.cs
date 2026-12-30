@@ -455,7 +455,8 @@ namespace UltraOptimizer.Systems
                 const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
                 Type handlerType = fAsm.GetType("CalamityFables.Core.ParticleHandler");
-                Type particleType = fAsm.GetType("CalamityFables.Particles.Particle");
+                Type particleType = fAsm.GetType("CalamityFables.Core.Particle")
+                    ?? fAsm.GetType("CalamityFables.Particles.Particle");
                 if (handlerType == null || particleType == null)
                     return 0;
 
@@ -1006,10 +1007,19 @@ namespace UltraOptimizer.Systems
                     _getImportant = Expression.Lambda<Func<TParticle, bool>>(Expression.Property(p, impProp), p)
                         .Compile(OptimizerCache.PreferInterpretedExpressions);
 
-                PropertyInfo frontProp = pt.GetProperty("FrontLayer", iFlags);
-                if (frontProp != null && frontProp.PropertyType == typeof(bool))
-                    _getFrontLayer = Expression.Lambda<Func<TParticle, bool>>(Expression.Property(p, frontProp), p)
+                FieldInfo frontField = pt.GetField("FrontLayer", iFlags);
+                if (frontField != null && frontField.FieldType == typeof(bool))
+                {
+                    _getFrontLayer = Expression.Lambda<Func<TParticle, bool>>(Expression.Field(p, frontField), p)
                         .Compile(OptimizerCache.PreferInterpretedExpressions);
+                }
+                else
+                {
+                    PropertyInfo frontProp = pt.GetProperty("FrontLayer", iFlags);
+                    if (frontProp != null && frontProp.PropertyType == typeof(bool))
+                        _getFrontLayer = Expression.Lambda<Func<TParticle, bool>>(Expression.Property(p, frontProp), p)
+                            .Compile(OptimizerCache.PreferInterpretedExpressions);
+                }
 
                 FieldInfo posField = pt.GetField("Position", iFlags);
                 if (posField != null && posField.FieldType == typeof(Vector2))

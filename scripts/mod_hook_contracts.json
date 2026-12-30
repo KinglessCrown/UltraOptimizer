@@ -123,7 +123,7 @@
           "id": "Fargo.GlobalParticleSystem",
           "sourceFile": "UltraOptimizer/Systems/FargoSoulsOptimizerSystem.cs",
           "optional": false,
-          "description": "GlobalParticleSystem spawn/target/draw/update hooks",
+          "description": "GlobalParticleSystem spawn/target/draw/update hooks (supports v2.0.0.17+ 4-arg and legacy 3-arg AddParticleToSystem)",
           "checks": [
             {
               "type": "FargowiltasSouls.Common.Graphics.Particles.ParticleCore.GlobalParticleSystem",
@@ -133,16 +133,6 @@
                 { "name": "totalActiveParticleCount", "isStatic": true, "fieldType": "System.Int32" }
               ],
               "methods": [
-                {
-                  "name": "AddParticleToSystem",
-                  "isStatic": true,
-                  "returnType": "System.Void",
-                  "params": [
-                    "Terraria.Graphics.Renderers.IParticle",
-                    "FargowiltasSouls.Common.Graphics.Layering.DrawLayer",
-                    "System.Boolean"
-                  ]
-                },
                 {
                   "name": "PrepareTargets",
                   "isStatic": false,
@@ -186,6 +176,49 @@
               "type": "FargowiltasSouls.Common.Graphics.Particles.ParticleCore.BaseParticle",
               "fields": [
                 { "name": "Position", "isStatic": false, "fieldType": "Microsoft.Xna.Framework.Vector2" }
+              ]
+            }
+          ],
+          "anyOf": [
+            {
+              "label": "v2.0.0.17+ 4-arg AddParticleToSystem",
+              "checks": [
+                {
+                  "type": "FargowiltasSouls.Common.Graphics.Particles.ParticleCore.GlobalParticleSystem",
+                  "methods": [
+                    {
+                      "name": "AddParticleToSystem",
+                      "isStatic": true,
+                      "returnType": "System.Void",
+                      "params": [
+                        "Terraria.Graphics.Renderers.IParticle",
+                        "FargowiltasSouls.Common.Graphics.Layering.DrawLayer",
+                        "System.Boolean",
+                        "System.Boolean"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "legacy 3-arg AddParticleToSystem",
+              "checks": [
+                {
+                  "type": "FargowiltasSouls.Common.Graphics.Particles.ParticleCore.GlobalParticleSystem",
+                  "methods": [
+                    {
+                      "name": "AddParticleToSystem",
+                      "isStatic": true,
+                      "returnType": "System.Void",
+                      "params": [
+                        "Terraria.Graphics.Renderers.IParticle",
+                        "FargowiltasSouls.Common.Graphics.Layering.DrawLayer",
+                        "System.Boolean"
+                      ]
+                    }
+                  ]
+                }
               ]
             }
           ]
@@ -1466,7 +1499,7 @@
             {
               "type": "CalamityFables.Core.ParticleHandler",
               "fields": [{ "name": "particles", "isStatic": true }],
-              "methods": [{ "name": "SpawnParticle", "isStatic": true, "returnType": "System.Void", "params": ["CalamityFables.Particles.Particle"] }]
+              "methods": [{ "name": "DrawAllParticles", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "System.Boolean"] }]
             },
             {
               "type": "CalamityFables.Core.RTParticleHandler",
@@ -1475,6 +1508,36 @@
                 { "name": "UndeadTargetCount", "isStatic": true, "fieldType": "System.Int32" }
               ],
               "methods": [{ "name": "DrawAutoTargetsAndUndeadTargets", "isStatic": true, "returnType": "System.Void", "params": ["CalamityFables.Core.DrawhookLayer", "Microsoft.Xna.Framework.Graphics.SpriteBatch"] }]
+            }
+          ],
+          "anyOf": [
+            {
+              "label": "v0.1.25+ CalamityFables.Core.Particle",
+              "checks": [
+                {
+                  "type": "CalamityFables.Core.ParticleHandler",
+                  "methods": [{ "name": "SpawnParticle", "isStatic": true, "returnType": "System.Void", "params": ["CalamityFables.Core.Particle"] }]
+                },
+                {
+                  "type": "CalamityFables.Core.Particle",
+                  "fields": [
+                    { "name": "FrontLayer", "isStatic": false, "fieldType": "System.Boolean" },
+                    { "name": "Position", "isStatic": false, "fieldType": "Microsoft.Xna.Framework.Vector2" }
+                  ],
+                  "properties": [
+                    { "name": "Important", "hasGetter": true, "propertyType": "System.Boolean" }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "legacy CalamityFables.Particles.Particle",
+              "checks": [
+                {
+                  "type": "CalamityFables.Core.ParticleHandler",
+                  "methods": [{ "name": "SpawnParticle", "isStatic": true, "returnType": "System.Void", "params": ["CalamityFables.Particles.Particle"] }]
+                }
+              ]
             }
           ]
         }
@@ -1867,9 +1930,19 @@
       "githubReleaseRepo": null,
       "patches": [
         {
-          "id": "Stellamod.RenderAndParticles",
+          "id": "Stellamod.ClientConfig",
           "sourceFile": "UltraOptimizer/Systems/LunarVeilOptimizerSystem.cs",
           "optional": false,
+          "description": "Verified against Steam Workshop Lunar Veil Legacy v1.8.3",
+          "checks": [
+            { "type": "Stellamod.LunarVeilClientConfig" }
+          ]
+        },
+        {
+          "id": "Stellamod.LunarVeil2_0",
+          "sourceFile": "UltraOptimizer/Systems/LunarVeilOptimizerSystem.cs",
+          "optional": true,
+          "description": "Targets unreleased Lunar Veil 2.0 (Stellamod.Core.*) architecture; optional until 2.0 ships to Workshop",
           "checks": [
             {
               "type": "Stellamod.LunarVeilClientConfig",
@@ -1948,18 +2021,32 @@
       "githubReleaseRepo": null,
       "patches": [
         {
-          "id": "tsorcRevamp.MethodSwapsAndVfx",
+          "id": "tsorcRevamp.MethodSwaps",
           "sourceFile": "UltraOptimizer/Systems/TsorcAndSplitRagnarokOptimizerSystem.cs",
           "optional": false,
+          "description": "Verified against Steam Workshop tsorcRevamp v0.16.4",
           "checks": [
             {
               "type": "tsorcRevamp.MethodSwaps",
               "fields": [{ "name": "fixRainbowRod", "isStatic": true, "fieldType": "System.Boolean" }],
               "methods": [
-                { "name": "get_AbyssVisualOpacity", "isStatic": true, "returnType": "System.Single", "params": [] },
                 { "name": "Main_DrawCachedProjs", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawCachedProjs", "Terraria.Main", "System.Collections.Generic.List`1<System.Int32>", "System.Boolean"] },
                 { "name": "Main_DrawProjectiles", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawProjectiles", "Terraria.Main"] },
                 { "name": "Main_Draw", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_Draw", "Terraria.Main", "Microsoft.Xna.Framework.GameTime"] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "tsorcRevamp.DevBranch1_0",
+          "sourceFile": "UltraOptimizer/Systems/TsorcAndSplitRagnarokOptimizerSystem.cs",
+          "optional": true,
+          "description": "Targets tsorcRevamp 1.0 VFX/DynamicTrail/Abyss systems not present in Workshop v0.16.4",
+          "checks": [
+            {
+              "type": "tsorcRevamp.MethodSwaps",
+              "methods": [
+                { "name": "get_AbyssVisualOpacity", "isStatic": true, "returnType": "System.Single", "params": [] }
               ]
             },
             {
