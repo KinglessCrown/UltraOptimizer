@@ -11,6 +11,7 @@ internal sealed class LoadedTmod : IDisposable
     public required string ModVersion { get; init; }
     public required string TmlVersion { get; init; }
     public required List<AssemblyDefinition> Assemblies { get; init; }
+    public required List<MemoryStream> BackingStreams { get; init; }
 
     public void Dispose()
     {
@@ -19,6 +20,11 @@ internal sealed class LoadedTmod : IDisposable
             asm.Dispose();
         }
         Assemblies.Clear();
+        foreach (MemoryStream ms in BackingStreams)
+        {
+            ms.Dispose();
+        }
+        BackingStreams.Clear();
     }
 }
 
@@ -44,6 +50,7 @@ internal static class TmodReader
 
         string mainDllName = modName + ".dll";
         List<AssemblyDefinition> assemblies = new();
+        List<MemoryStream> streams = new();
         List<string> loadNotes = new();
 
         try
@@ -86,10 +93,12 @@ internal static class TmodReader
                     payload = rawBytes;
                 }
 
+                MemoryStream? asmStream = null;
                 try
                 {
-                    // ReadAssembly reads metadata and IL offline without resolving Terraria/FNA references.
-                    using MemoryStream asmStream = new(payload, writable: false);
+                    // Keep stream open until LoadedTmod.Dispose so ReadingMode.Deferred can read IL bodies lazily
+                    // without eagerly resolving external Terraria/tModLoader custom attribute enum types.
+                    asmStream = new MemoryStream(payload, writable: false);
                     ReaderParameters readerParams = new()
                     {
                         InMemory = true,
@@ -97,6 +106,8 @@ internal static class TmodReader
                         ReadSymbols = false,
                     };
                     AssemblyDefinition asm = AssemblyDefinition.ReadAssembly(asmStream, readerParams);
+                    streams.Add(asmStream);
+                    asmStream = null;
                     if (isMainDll)
                         assemblies.Insert(0, asm);
                     else
@@ -104,8 +115,14 @@ internal static class TmodReader
                 }
                 catch (Exception ex) when (isEmbeddedLibDll)
                 {
+                    asmStream?.Dispose();
                     // Ignore native/unmanaged DLLs placed under lib/.
                     loadNotes.Add($"{entry.Name}: {ex.Message}");
+                }
+                catch
+                {
+                    asmStream?.Dispose();
+                    throw;
                 }
             }
 
@@ -122,12 +139,15 @@ internal static class TmodReader
                 ModVersion = modVersion,
                 TmlVersion = tmlVersion,
                 Assemblies = assemblies,
+                BackingStreams = streams,
             };
         }
         catch
         {
             foreach (AssemblyDefinition asm in assemblies)
                 asm.Dispose();
+            foreach (MemoryStream ms in streams)
+                ms.Dispose();
             throw;
         }
     }
