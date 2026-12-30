@@ -27,6 +27,16 @@ internal static class Program
             return RunSelfTest();
         }
 
+        if (args.Contains("--audit-hotpaths"))
+        {
+            return RunHotPathAudit(args);
+        }
+
+        if (args.Contains("--scan-hotspots"))
+        {
+            return RunHotspotScan(args);
+        }
+
         string? contractsPath = null;
         string? modsDir = null;
         string? modFilterRaw = null;
@@ -538,6 +548,26 @@ internal static class Program
         if (byId["Fail.MissingIlCall"].Passed)
             failures.Add("Fail.MissingIlCall unexpectedly passed.");
 
+        // Self-test HotPathAuditor: DrawAll has newarr Color (must fail NO_NEWARR); Reset has Enumerable.OrderBy (must fail NO_LINQ).
+        HotPathRulesManifest hotRules = new()
+        {
+            Targets = new List<HotPathTargetRule>
+            {
+                new() { Type = "SyntheticMod.Systems.ParticleManager", Methods = new List<string> { "DrawAll" } },
+                new() { Type = "SyntheticMod.Systems.ParticleManager+InnerPool", Methods = new List<string> { "Reset" } },
+            }
+        };
+        List<HotPathMethodReport> hpReports = HotPathAuditor.AuditAssembly(new[] { asm }, hotRules);
+        if (!hpReports[0].Violations.Any(v => v.RuleId == "NO_NEWARR"))
+            failures.Add("HotPathAuditor failed to catch NO_NEWARR on DrawAll.");
+        if (!hpReports[1].Violations.Any(v => v.RuleId == "NO_LINQ"))
+            failures.Add("HotPathAuditor failed to catch NO_LINQ on InnerPool.Reset.");
+
+        // Self-test HotspotScanner: DrawAll has Texture2D::GetData (must be flagged as GPU_GETDATA hotspot).
+        var (_, hsFindings) = HotspotScanner.ScanMod("SyntheticMod", "1.2.3", new[] { asm }, new HashSet<(string, string)>());
+        if (!hsFindings.Any(f => f.MethodName == "DrawAll" && f.Signals.Any(s => s.StartsWith("GPU_GETDATA", StringComparison.Ordinal))))
+            failures.Add("HotspotScanner failed to detect GPU_GETDATA on DrawAll.");
+
         if (failures.Count > 0)
         {
             foreach (string f in failures)
@@ -545,7 +575,209 @@ internal static class Program
             return 1;
         }
 
-        Console.WriteLine("SELF-TEST PASSED: 4/4 synthetic contract assertions (incl. newarr & nested IL scan) verified.");
+        Console.WriteLine("SELF-TEST PASSED: 7/7 synthetic assertions (contracts, IL, HotPathAuditor, HotspotScanner) verified.");
+        return 0;
+    }
+
+    private static int RunHotPathAudit(string[] args)
+    {
+        string? tmodPath = null;
+        string? dllPath = null;
+        string? rulesPath = null;
+        string? markdownSummaryPath = null;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--audit-hotpaths":
+                    break;
+                case "--tmod" when i + 1 < args.Length:
+                    tmodPath = args[++i];
+                    break;
+                case "--dll" when i + 1 < args.Length:
+                    dllPath = args[++i];
+                    break;
+                case "--rules" when i + 1 < args.Length:
+                    rulesPath = args[++i];
+                    break;
+                case "--markdown-summary" when i + 1 < args.Length:
+                    markdownSummaryPath = args[++i];
+                    break;
+                default:
+                    Console.Error.WriteLine($"Unknown or incomplete argument for --audit-hotpaths: {args[i]}");
+                    return 2;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(rulesPath) || (string.IsNullOrWhiteSpace(tmodPath) && string.IsNullOrWhiteSpace(dllPath)))
+        {
+            Console.Error.WriteLine("Usage: ModContractVerifier --audit-hotpaths (--tmod <file.tmod> | --dll <file.dll>) --rules <rules.json> [--markdown-summary <file>]");
+            return 2;
+        }
+
+        HotPathRulesManifest? rules = JsonSerializer.Deserialize<HotPathRulesManifest>(File.ReadAllText(rulesPath), JsonOptions);
+        if (rules == null || rules.Targets.Count == 0)
+        {
+            Console.Error.WriteLine("Hot-path rules manifest is empty or invalid.");
+            return 2;
+        }
+
+        List<HotPathMethodReport> reports;
+        string targetLabel;
+
+        if (!string.IsNullOrWhiteSpace(tmodPath))
+        {
+            using LoadedTmod loaded = TmodReader.LoadAssemblies(tmodPath);
+            targetLabel = $"{loaded.ModName} v{loaded.ModVersion}";
+            reports = HotPathAuditor.AuditAssembly(loaded.Assemblies, rules);
+        }
+        else
+        {
+            targetLabel = Path.GetFileName(dllPath!);
+            using AssemblyDefinition asm = AssemblyDefinition.ReadAssembly(
+                dllPath!,
+                new ReaderParameters { InMemory = true, ReadingMode = ReadingMode.Deferred, ReadSymbols = false });
+            reports = HotPathAuditor.AuditAssembly(new[] { asm }, rules);
+        }
+
+        bool isGitHubActions = string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase);
+        int totalMethods = reports.Count;
+        int cleanMethods = reports.Count(r => r.Found && r.Violations.Count == 0);
+        int totalViolations = reports.Sum(r => r.Violations.Count);
+
+        Console.WriteLine($"Hot-path IL audit ({targetLabel}): {cleanMethods}/{totalMethods} guarded method(s) clean, {totalViolations} violation(s).");
+        foreach (HotPathMethodReport r in reports)
+        {
+            if (r.Violations.Count == 0)
+                continue;
+
+            foreach (HotPathViolation v in r.Violations)
+            {
+                Console.WriteLine($"  [FAIL] {v.TypeName}::{v.MethodName} @ IL_{v.IlOffset:X4} [{v.RuleId}] {v.Detail}");
+                if (isGitHubActions)
+                {
+                    Console.WriteLine($"::error title=HotPath {v.RuleId} ({v.TypeName}::{v.MethodName})::{EscapeGitHubAnnotation($"IL_{v.IlOffset:X4}: {v.Detail}")}");
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(markdownSummaryPath))
+        {
+            string md = HotPathAuditor.BuildMarkdownReport(reports, targetLabel);
+            File.AppendAllText(markdownSummaryPath, md + Environment.NewLine, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
+
+        return totalViolations > 0 ? 1 : 0;
+    }
+
+    private static int RunHotspotScan(string[] args)
+    {
+        string? modsDir = null;
+        string? contractsPath = null;
+        string? modFilterRaw = null;
+        string? markdownSummaryPath = null;
+        int topN = 40;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--scan-hotspots":
+                    break;
+                case "--mods-dir" when i + 1 < args.Length:
+                    modsDir = args[++i];
+                    break;
+                case "--contracts" when i + 1 < args.Length:
+                    contractsPath = args[++i];
+                    break;
+                case "--mod" when i + 1 < args.Length:
+                    modFilterRaw = args[++i];
+                    break;
+                case "--top" when i + 1 < args.Length && int.TryParse(args[i + 1], out int parsedTop) && parsedTop > 0:
+                    topN = parsedTop;
+                    i++;
+                    break;
+                case "--markdown-summary" when i + 1 < args.Length:
+                    markdownSummaryPath = args[++i];
+                    break;
+                default:
+                    Console.Error.WriteLine($"Unknown or incomplete argument for --scan-hotspots: {args[i]}");
+                    return 2;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(modsDir) || !Directory.Exists(modsDir))
+        {
+            Console.Error.WriteLine("Usage: ModContractVerifier --scan-hotspots --mods-dir <dir> [--contracts <contracts.json>] [--mod <list>] [--top <N>] [--markdown-summary <file>]");
+            return 2;
+        }
+
+        ContractManifest? manifest = null;
+        if (!string.IsNullOrWhiteSpace(contractsPath) && File.Exists(contractsPath))
+        {
+            manifest = JsonSerializer.Deserialize<ContractManifest>(File.ReadAllText(contractsPath), JsonOptions);
+        }
+
+        HashSet<(string TypeName, string MethodName)> hookedIndex = HotspotScanner.BuildHookedMethodIndex(manifest);
+
+        HashSet<string>? modFilter = null;
+        if (!string.IsNullOrWhiteSpace(modFilterRaw))
+        {
+            modFilter = new HashSet<string>(
+                modFilterRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        Dictionary<string, TmodHeaderInfo> discovered = DiscoverTmods(modsDir);
+        List<ModHotspotSummary> summaries = new();
+        List<HotspotFinding> allFindings = new();
+
+        foreach (TmodHeaderInfo header in discovered.Values.OrderBy(h => h.ModName, StringComparer.OrdinalIgnoreCase))
+        {
+            if (modFilter != null && !modFilter.Contains(header.ModName))
+                continue;
+
+            try
+            {
+                using LoadedTmod loaded = TmodReader.LoadAssemblies(header.FilePath);
+                var (summary, findings) = HotspotScanner.ScanMod(loaded.ModName, loaded.ModVersion, loaded.Assemblies, hookedIndex);
+                summaries.Add(summary);
+                allFindings.AddRange(findings);
+                Console.WriteLine($"[SCAN] {summary.ModName} v{summary.ModVersion}: {summary.HotMethodsScanned} hot methods, {summary.UnhookedHotspots} unhooked hotspot(s), {summary.AlreadyHookedHotspots} already hooked");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[WARN] Could not scan '{header.ModName}': {ex.Message}");
+            }
+        }
+
+        if (summaries.Count == 0)
+        {
+            Console.Error.WriteLine("ERROR: Zero target mods were scanned.");
+            return 1;
+        }
+
+        List<HotspotFinding> topUnhooked = allFindings
+            .Where(f => !f.AlreadyHooked)
+            .OrderByDescending(f => f.Score)
+            .Take(Math.Min(topN, 15))
+            .ToList();
+
+        Console.WriteLine();
+        Console.WriteLine($"Top {topUnhooked.Count} Unoptimized Hotspots:");
+        for (int i = 0; i < topUnhooked.Count; i++)
+        {
+            HotspotFinding f = topUnhooked[i];
+            Console.WriteLine($"  {i + 1,2}. [{f.Score,3}] {f.ModName} :: {f.TypeName}::{f.MethodName}  ({string.Join("; ", f.Signals)})");
+        }
+
+        if (!string.IsNullOrWhiteSpace(markdownSummaryPath))
+        {
+            string md = HotspotScanner.BuildMarkdownReport(summaries, allFindings, topN);
+            File.AppendAllText(markdownSummaryPath, md + Environment.NewLine, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
+
         return 0;
     }
 }

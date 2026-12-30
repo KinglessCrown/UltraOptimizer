@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "type": "UltraOptimizer.Globals.OptimizerGlobalNPC",
+      "methods": ["PreDraw"]
+    },
+    {
+      "type": "UltraOptimizer.Globals.OptimizerGlobalItem",
+      "methods": ["PreDrawInWorld"]
+    },
+    {
+      "type": "UltraOptimizer.Globals.OptimizerGlobalProjectile",
+      "methods": ["PreDrawExtras", "PreDraw"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.DustAndClutterSystem",
+      "methods": ["OnNewDust", "OnNewDustHideOnly", "OnNewGore"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.DrawAndOverdrawSystem",
+      "methods": [
+        "OnProjectilePostDraw",
+        "OnEntitySpriteDrawFloat",
+        "OnEntitySpriteDrawVec",
+        "OnEntitySpriteDrawData",
+        "OnProjectileAI",
+        "OnProjectileKill",
+        "OnPlayerItemCheck",
+        "OnItemLoaderMeleeEffects",
+        "OnItemLoaderUseStyle",
+        "OnItemLoaderHoldItem",
+        "OnProjectileLoaderOnSpawn",
+        "OnOtherPlayerAudioPlayInner",
+        "OnDrawPlayerHeldItem"
+      ]
+    },
+    {
+      "type": "UltraOptimizer.Systems.BossPerformanceSystem",
+      "methods": [
+        "OnLightTiles",
+        "OnAddLightTile",
+        "OnAddLightVec2Floats",
+        "OnAddLightVec2Rgb",
+        "OnPlayInner"
+      ]
+    },
+    {
+      "type": "UltraOptimizer.Systems.FargoParticleBridge`1",
+      "methods": ["OnAddParticleToSystem", "OnAddParticleToSystem4", "ShouldAllowParticleSpawn"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.CalamityFablesOptimizerSystem+FablesParticleBridge`1",
+      "methods": ["OnSpawnParticle", "OnDrawAllParticles"]
+    }
+  ]
+}

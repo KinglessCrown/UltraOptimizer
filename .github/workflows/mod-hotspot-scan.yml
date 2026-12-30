@@ -1,0 +1,110 @@
+name: Target Mod IL Lag & Hotspot Scanner
+
+on:
+  schedule:
+    # Weekly Sunday 04:00 UTC scan to surface new unhooked GPU/RT/LINQ/GC hotspots in target mods
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      mod_filter:
+        description: "Optional comma-separated modName list (blank = scan all 24 mods)"
+        required: false
+        default: ""
+        type: string
+      top_n:
+        description: "Number of top unhooked hotspots to display in the summary table"
+        required: false
+        default: "40"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mod-hotspot-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan-hotspots:
+    name: Scan Live Target Mods for Unhooked IL Lag Hotspots
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build & self-test scanner tool
+        run: |
+          dotnet build tools/ModContractVerifier/ModContractVerifier.csproj -c Release
+          dotnet run --no-build -c Release --project tools/ModContractVerifier/ModContractVerifier.csproj -- --self-test
+
+      - name: Install 32-bit runtime for steamcmd
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lib32gcc-s1 lib32stdc++6
+
+      - name: Cache steamcmd
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/steamcmd
+          key: steamcmd-linux-v1
+
+      - name: Bootstrap steamcmd
+        run: |
+          mkdir -p ~/.local/steamcmd
+          if [ ! -x ~/.local/steamcmd/steamcmd.sh ]; then
+            curl -sqL "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz" | tar -xz -C ~/.local/steamcmd
+          fi
+
+      - name: Fetch latest target-mod .tmod archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MOD_FILTER: ${{ inputs.mod_filter || '' }}
+        run: |
+          python3 scripts/fetch_target_tmods.py \
+            --contracts scripts/mod_hook_contracts.json \
+            --out-dir "$RUNNER_TEMP/target_tmods" \
+            --steam-root "$RUNNER_TEMP/steamcmd_work" \
+            --steamcmd "$HOME/.local/steamcmd/steamcmd.sh" \
+            --mod "$MOD_FILTER"
+
+      - name: Scan target mods for unhooked lag hotspots
+        env:
+          MOD_FILTER: ${{ inputs.mod_filter || '' }}
+          TOP_N: ${{ inputs.top_n || '40' }}
+        run: |
+          ARGS=(
+            --scan-hotspots
+            --mods-dir "$RUNNER_TEMP/target_tmods"
+            --contracts scripts/mod_hook_contracts.json
+            --top "$TOP_N"
+            --markdown-summary "$RUNNER_TEMP/mod-hotspots-report.md"
+          )
+          if [ -n "$MOD_FILTER" ]; then
+            ARGS+=(--mod "$MOD_FILTER")
+          fi
+
+          dotnet run --no-build -c Release --project tools/ModContractVerifier/ModContractVerifier.csproj -- "${ARGS[@]}"
+          if [ -f "$RUNNER_TEMP/mod-hotspots-report.md" ]; then
+            cat "$RUNNER_TEMP/mod-hotspots-report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload hotspot report artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mod-hotspots-report
+          path: ${{ runner.temp }}/mod-hotspots-report.md
+          if-no-files-found: ignore
+          retention-days: 30

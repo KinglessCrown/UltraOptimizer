@@ -1,0 +1,104 @@
+name: tML-Pocket Launcher Hook & Cooperation Check
+
+on:
+  schedule:
+    # Weekly Monday 04:30 UTC check against live FireworkSky/tML-Pocket-Patches
+    - cron: "30 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      pocket_ref:
+        description: "Optional branch/tag/commit in FireworkSky/tML-Pocket-Patches (blank = default branch HEAD)"
+        required: false
+        default: ""
+        type: string
+      fail_on_new:
+        description: "Fail the run if any new tML-Pocket hooks, PerfConfig options, or patch files appear vs baseline"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+    paths:
+      - "UltraOptimizer/OptimizerCache.cs"
+      - "scripts/check_tml_pocket_hooks.py"
+      - "scripts/tml_pocket_baseline.json"
+      - ".github/workflows/tml-pocket-check.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "UltraOptimizer/OptimizerCache.cs"
+      - "scripts/check_tml_pocket_hooks.py"
+      - "scripts/tml_pocket_baseline.json"
+      - ".github/workflows/tml-pocket-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tml-pocket-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-tml-pocket:
+    name: Verify tML-Pocket Cooperation Contracts & Detect New Hooks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout UltraOptimizer
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Self-test tML-Pocket hook checker
+        run: python3 scripts/check_tml_pocket_hooks.py --self-test
+
+      - name: Clone live FireworkSky/tML-Pocket-Patches
+        env:
+          POCKET_REF: ${{ inputs.pocket_ref || '' }}
+        run: |
+          git clone --depth 1 https://github.com/FireworkSky/tML-Pocket-Patches.git "$RUNNER_TEMP/tML-Pocket-Patches"
+          if [ -n "$POCKET_REF" ]; then
+            git -C "$RUNNER_TEMP/tML-Pocket-Patches" fetch --depth 1 origin "$POCKET_REF"
+            git -C "$RUNNER_TEMP/tML-Pocket-Patches" checkout FETCH_HEAD
+          fi
+          COMMIT_INFO=$(git -C "$RUNNER_TEMP/tML-Pocket-Patches" log -1 --format="%h %cs %s")
+          echo "Upstream tML-Pocket-Patches: $COMMIT_INFO"
+          echo "commit_info=$COMMIT_INFO" >> "$GITHUB_ENV"
+
+      - name: Verify cooperation contracts & diff for new hooks
+        env:
+          FAIL_ON_NEW: ${{ inputs.fail_on_new || false }}
+        run: |
+          ARGS=(
+            --pocket-dir "$RUNNER_TEMP/tML-Pocket-Patches"
+            --baseline scripts/tml_pocket_baseline.json
+            --contracts scripts/mod_hook_contracts.json
+            --commit "$commit_info"
+            --markdown-summary "$RUNNER_TEMP/tml-pocket-report.md"
+          )
+          if [ "$FAIL_ON_NEW" = "true" ]; then
+            ARGS+=(--fail-on-new)
+          fi
+
+          set +e
+          python3 scripts/check_tml_pocket_hooks.py "${ARGS[@]}"
+          EXIT_CODE=$?
+          set -e
+
+          if [ -f "$RUNNER_TEMP/tml-pocket-report.md" ]; then
+            cat "$RUNNER_TEMP/tml-pocket-report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          exit "$EXIT_CODE"
+
+      - name: Upload tML-Pocket report artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tml-pocket-report
+          path: ${{ runner.temp }}/tml-pocket-report.md
+          if-no-files-found: ignore
+          retention-days: 30

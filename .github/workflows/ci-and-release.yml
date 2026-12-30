@@ -129,6 +129,18 @@ jobs:
               print(f"  {comp:8,d} B comp ({uncomp:8,d} B raw)  {name}")
           PY
 
+      - name: Enforce zero-allocation hot-path IL guard
+        run: |
+          CECIL_DLL=$(find "$RUNNER_TEMP/tml/app/Libraries/mono.cecil" -name "Mono.Cecil.dll" | head -n 1)
+          test -f "$CECIL_DLL"
+          dotnet build tools/ModContractVerifier/ModContractVerifier.csproj -c Release -p:CecilHintPath="$CECIL_DLL"
+          dotnet run --no-build -c Release --project tools/ModContractVerifier/ModContractVerifier.csproj -p:CecilHintPath="$CECIL_DLL" -- --self-test
+          dotnet run --no-build -c Release --project tools/ModContractVerifier/ModContractVerifier.csproj -p:CecilHintPath="$CECIL_DLL" -- \
+            --audit-hotpaths \
+            --tmod "$RUNNER_TEMP/tml/save/Mods/UltraOptimizer.tmod" \
+            --rules scripts/hotpath_il_rules.json \
+            --markdown-summary "$GITHUB_STEP_SUMMARY"
+
       - name: Headless server (Main.dedServ) smoke test
         run: |
           mkdir -p "$RUNNER_TEMP/tml/save/Mods"
