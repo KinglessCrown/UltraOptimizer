@@ -4,6 +4,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Config;
@@ -13,13 +14,18 @@ namespace UltraOptimizer.Systems
     /// <summary>
     /// Weak-referenced optimizers for optional heavy visual/boss mods (zero hard dependencies):
     /// - VFXPlus (VFX+): lossless empty-list skip on ShaderParticleHandler.UpdateParticles &amp; DrawAllParticles,
-    ///   spawn-time off-screen/cap gate on SpawnParticle, and safe Kill()-based periodic trimming.
+    ///   spawn-time off-screen/cap gate on SpawnParticle, safe Kill()-based periodic trimming,
+    ///   and lossless idle skips on PixelationSystem + AdditivePixelationSystem (eliminating 10 LINQ iterators/frame when idle).
     /// - CatalystMod (Astrageldon): live-syncs CatalystClientConfig.TextSparkles (restored on exit/unload).
     /// </summary>
     public class ExtraModOptimizersSystem : ModSystem
     {
+        private static readonly List<IDisposable> _ownedHooks = new();
+
         // VFXPlus state
         private static Action _clearVfxPlusBridge;
+        private static Action _clearVfxPixelBridge;
+        private static Action _clearVfxAddPixelBridge;
         private static Func<int> _vfxGetParticleCount;
         private static Func<bool> _vfxIsUpdating;
         private static IVfxPlusSafeKiller _vfxSafeKiller;
@@ -46,7 +52,10 @@ namespace UltraOptimizer.Systems
                 return;
 
             if (ModLoader.TryGetMod("VFXPlus", out Mod vfxPlus) && vfxPlus.Code != null)
+            {
                 SetupVfxPlus(vfxPlus.Code);
+                SetupVfxPlusPixelation(vfxPlus.Code);
+            }
 
             if (ModLoader.TryGetMod("CatalystMod", out Mod catalyst) && catalyst.Code != null)
                 SetupCatalystMod(catalyst.Code);
@@ -135,6 +144,117 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 Mod.Logger.Warn($"ExtraModOpt (VFXPlus) skipped: {ex.Message}");
+            }
+        }
+
+        private void SetupVfxPlusPixelation(Assembly vfxAsm)
+        {
+            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+            Type targetType = vfxAsm.GetType("VFXPlus.Common.Drawing.PixelationTarget");
+            FieldInfo renderTimerField = targetType?.GetField("renderTimer", iFlags);
+            if (targetType == null || renderTimerField == null || renderTimerField.FieldType != typeof(int))
+            {
+                PatchHealthRegistry.RecordAutoDisabled("VFXPlus.PixelationIdle", "VFXPlus", "PixelationTarget.renderTimer not found", Mod);
+                return;
+            }
+
+            int h1 = TryHookVfxPixelationSystem(
+                vfxAsm,
+                "VFXPlus.Common.Drawing.PixelationSystem",
+                targetType,
+                renderTimerField,
+                "VFXPlus.PixelationIdle",
+                ref _clearVfxPixelBridge);
+
+            int h2 = TryHookVfxPixelationSystem(
+                vfxAsm,
+                "VFXPlus.Common.Drawing.AdditivePixelationSystem",
+                targetType,
+                renderTimerField,
+                "VFXPlus.AdditivePixelationIdle",
+                ref _clearVfxAddPixelBridge);
+
+            if (h1 > 0 || h2 > 0)
+                Mod.Logger.Info($"ExtraModOpt (VFXPlus): Pixelation idle skips active (pixel={h1}h, additive={h2}h).");
+        }
+
+        private int TryHookVfxPixelationSystem(
+            Assembly vfxAsm,
+            string sysTypeName,
+            Type targetType,
+            FieldInfo renderTimerField,
+            string patchId,
+            ref Action clearAction)
+        {
+            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+            Type sysType = vfxAsm.GetType(sysTypeName);
+            if (sysType == null)
+            {
+                PatchHealthRegistry.RecordAutoDisabled(patchId, "VFXPlus", $"{sysTypeName} not found", Mod);
+                return 0;
+            }
+
+            using var group = new AtomicPatchGroup();
+            try
+            {
+                FieldInfo targetsField = sysType.GetField("pixelationTargets", iFlags);
+                MethodInfo drawTargets = sysType.GetMethod(
+                    "DrawTargets",
+                    iFlags | BindingFlags.DeclaredOnly,
+                    null,
+                    new[] { typeof(On_Main.orig_DrawCachedProjs), typeof(Main), typeof(List<int>), typeof(bool) },
+                    null);
+                MethodInfo drawDust = sysType.GetMethod(
+                    "DrawDustTargets",
+                    iFlags | BindingFlags.DeclaredOnly,
+                    null,
+                    new[] { typeof(On_Main.orig_DrawDust), typeof(Main) },
+                    null);
+
+                if (targetsField == null ||
+                    drawTargets == null || drawTargets.ReturnType != typeof(void) ||
+                    drawDust == null || drawDust.ReturnType != typeof(void))
+                {
+                    group.Rollback(patchId, "VFXPlus", "PixelationSystem fields/methods changed", Mod);
+                    return 0;
+                }
+
+                Type bridgeType = typeof(VfxPlusPixelationBridge<,>).MakeGenericType(sysType, targetType);
+                MethodInfo initMethod = bridgeType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo clearMethod = bridgeType.GetMethod("Clear", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo onDrawTargets = bridgeType.GetMethod("OnDrawTargets", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo onDrawDust = bridgeType.GetMethod("OnDrawDustTargets", BindingFlags.Static | BindingFlags.Public);
+
+                if (initMethod == null || onDrawTargets == null || onDrawDust == null ||
+                    !(bool)initMethod.Invoke(null, new object[] { targetsField, renderTimerField, patchId }))
+                {
+                    group.Rollback(patchId, "VFXPlus", "Pixelation bridge init failed", Mod);
+                    return 0;
+                }
+
+                if (clearMethod != null)
+                    clearAction = (Action)Delegate.CreateDelegate(typeof(Action), clearMethod);
+
+                Type origTargetsType = typeof(Action<,,,,>).MakeGenericType(
+                    sysType, typeof(On_Main.orig_DrawCachedProjs), typeof(Main), typeof(List<int>), typeof(bool));
+                Type hookTargetsType = typeof(Action<,,,,,>).MakeGenericType(
+                    origTargetsType, sysType, typeof(On_Main.orig_DrawCachedProjs), typeof(Main), typeof(List<int>), typeof(bool));
+                group.Add(new Hook(drawTargets, Delegate.CreateDelegate(hookTargetsType, onDrawTargets)));
+
+                Type origDustType = typeof(Action<,,>).MakeGenericType(sysType, typeof(On_Main.orig_DrawDust), typeof(Main));
+                Type hookDustType = typeof(Action<,,,>).MakeGenericType(origDustType, sysType, typeof(On_Main.orig_DrawDust), typeof(Main));
+                group.Add(new Hook(drawDust, Delegate.CreateDelegate(hookDustType, onDrawDust)));
+
+                return group.Commit(patchId, "VFXPlus", _ownedHooks, "DrawTargets+DrawDustTargets");
+            }
+            catch (Exception ex)
+            {
+                try { clearAction?.Invoke(); } catch { }
+                clearAction = null;
+                group.Rollback(patchId, "VFXPlus", ex.Message, Mod);
+                return 0;
             }
         }
 
@@ -320,10 +440,20 @@ namespace UltraOptimizer.Systems
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+
             RestoreExternalConfigs();
             try { _clearVfxPlusBridge?.Invoke(); } catch { }
+            try { _clearVfxPixelBridge?.Invoke(); } catch { }
+            try { _clearVfxAddPixelBridge?.Invoke(); } catch { }
 
             _clearVfxPlusBridge = null;
+            _clearVfxPixelBridge = null;
+            _clearVfxAddPixelBridge = null;
             _vfxGetParticleCount = null;
             _vfxIsUpdating = null;
             _vfxSafeKiller = null;
@@ -594,6 +724,151 @@ namespace UltraOptimizer.Systems
                     ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return 0;
             }
+        }
+    }
+
+    internal static class VfxPlusPixelationBridge<TSystem, TTarget>
+        where TSystem : class
+        where TTarget : class
+    {
+        private static readonly On_Main.orig_DrawCachedProjs NoOpDrawCachedProjs = NoOpCachedProjs;
+        private static readonly On_Main.orig_DrawDust NoOpDrawDust = NoOpDust;
+
+        private static Func<TSystem, List<TTarget>> _getTargets;
+        private static Func<TTarget, int> _getRenderTimer;
+        private static string _patchId;
+        private static bool _faulted;
+
+        private static void NoOpCachedProjs(Main self, List<int> projCache, bool startSpriteBatch) { }
+        private static void NoOpDust(Main self) { }
+
+        public static bool Initialize(FieldInfo targetsField, FieldInfo renderTimerField, string patchId)
+        {
+            if (targetsField == null || targetsField.FieldType != typeof(List<TTarget>) ||
+                renderTimerField == null || renderTimerField.FieldType != typeof(int))
+            {
+                return false;
+            }
+
+            try
+            {
+                ParameterExpression s = Expression.Parameter(typeof(TSystem), "s");
+                ParameterExpression t = Expression.Parameter(typeof(TTarget), "t");
+
+                _getTargets = Expression.Lambda<Func<TSystem, List<TTarget>>>(
+                    Expression.Field(s, targetsField), s)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                _getRenderTimer = Expression.Lambda<Func<TTarget, int>>(
+                    Expression.Field(t, renderTimerField), t)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                _patchId = patchId;
+                _faulted = false;
+                return true;
+            }
+            catch
+            {
+                Clear();
+                return false;
+            }
+        }
+
+        public static void Clear()
+        {
+            _getTargets = null;
+            _getRenderTimer = null;
+            _patchId = null;
+            _faulted = false;
+        }
+
+        private static bool HasAnyActiveTarget(TSystem self)
+        {
+            List<TTarget> list = _getTargets(self);
+            if (list == null)
+                return false;
+
+            int count = list.Count;
+            for (int i = 0; i < count; i++)
+            {
+                TTarget t = list[i];
+                if (t != null && _getRenderTimer(t) > 0)
+                    return true;
+            }
+
+            return false;
+        }
+
+        public static void OnDrawTargets(
+            Action<TSystem, On_Main.orig_DrawCachedProjs, Main, List<int>, bool> orig,
+            TSystem self,
+            On_Main.orig_DrawCachedProjs origDraw,
+            Main main,
+            List<int> projCache,
+            bool startSpriteBatch)
+        {
+            if (_faulted ||
+                !OptimizerCache.ConfigLoaded ||
+                !OptimizerCache.SkipEmptyCalamityRenderTargets ||
+                Main.gameMenu ||
+                self == null ||
+                _getTargets == null ||
+                _getRenderTimer == null)
+            {
+                orig(self, origDraw, main, projCache, startSpriteBatch);
+                return;
+            }
+
+            origDraw(main, projCache, startSpriteBatch);
+
+            bool hasAny = true;
+            try
+            {
+                hasAny = HasAnyActiveTarget(self);
+            }
+            catch (Exception ex)
+            {
+                _faulted = true;
+                PatchHealthRegistry.RecordRuntimeTrip(_patchId ?? "VFXPlus.PixelationIdle", "VFXPlus", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
+            }
+
+            if (hasAny)
+                orig(self, NoOpDrawCachedProjs, main, projCache, startSpriteBatch);
+        }
+
+        public static void OnDrawDustTargets(
+            Action<TSystem, On_Main.orig_DrawDust, Main> orig,
+            TSystem self,
+            On_Main.orig_DrawDust origDraw,
+            Main main)
+        {
+            if (_faulted ||
+                !OptimizerCache.ConfigLoaded ||
+                !OptimizerCache.SkipEmptyCalamityRenderTargets ||
+                Main.gameMenu ||
+                self == null ||
+                _getTargets == null ||
+                _getRenderTimer == null)
+            {
+                orig(self, origDraw, main);
+                return;
+            }
+
+            origDraw(main);
+
+            bool hasAny = true;
+            try
+            {
+                hasAny = HasAnyActiveTarget(self);
+            }
+            catch (Exception ex)
+            {
+                _faulted = true;
+                PatchHealthRegistry.RecordRuntimeTrip(_patchId ?? "VFXPlus.PixelationIdle", "VFXPlus", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
+            }
+
+            if (hasAny)
+                orig(self, NoOpDrawDust, main);
         }
     }
 }

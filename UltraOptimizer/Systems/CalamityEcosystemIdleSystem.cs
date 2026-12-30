@@ -72,6 +72,11 @@ namespace UltraOptimizer.Systems
         // ---- WotG PetBlackHoleRenderer ----
         private static Func<bool> _getPetBlackHoleAnyTargets;
 
+        // ---- WotG AvatarOtherworldyThornRenderManager ----
+        private static ulong _wotgThornProjFlag;
+        private static Action<bool> _setWotgThornsRendered;
+        private static bool _wotgThornFaulted;
+
         // ---- WotG TileTargetManagers (standalone / PC only, yields to MobilePerfNoxusBoss) ----
         private static Func<bool> _getGenesisEffectActive;
         private static Func<bool> _getTileDistortionInUse;
@@ -438,6 +443,63 @@ namespace UltraOptimizer.Systems
                 catch (Exception ex)
                 {
                     Mod.Logger.Warn($"WotgIdleOpt TileTargetManagers hooks skipped: {ex.Message}");
+                }
+            }
+
+            // 1f. AvatarOtherworldyThornRenderManager.PrepareTarget (O(1) EntityCensus idle skip)
+            {
+                using var group = new AtomicPatchGroup();
+                try
+                {
+                    Type thornMgr = asm.GetType("NoxusBoss.Content.NPCs.Bosses.Avatar.SpecificEffectManagers.AvatarOtherworldyThornRenderManager");
+                    if (thornMgr != null)
+                    {
+                        PropertyInfo renderedProp = thornMgr.GetProperty("ThornsWereRenderedLastFrame", sFlags);
+                        MethodInfo setRendered = renderedProp?.GetSetMethod(true);
+                        MethodInfo prepMethod = thornMgr.GetMethod(
+                            "PrepareTarget",
+                            iFlags | BindingFlags.DeclaredOnly,
+                            null,
+                            Type.EmptyTypes,
+                            null);
+
+                        if (!noxusMod.TryFind<ModProjectile>("OtherworldlyThorn", out ModProjectile thornProj))
+                        {
+                            group.Rollback("WotG.AvatarThornIdle", "NoxusBoss", "OtherworldlyThorn ModProjectile not found", Mod);
+                        }
+                        else if (renderedProp == null || renderedProp.PropertyType != typeof(bool) || setRendered == null ||
+                                 prepMethod == null || prepMethod.ReturnType != typeof(void))
+                        {
+                            group.Rollback("WotG.AvatarThornIdle", "NoxusBoss", "AvatarOtherworldyThornRenderManager signature changed", Mod);
+                        }
+                        else
+                        {
+                            ulong flag = EntityCensusSystem.RegisterProjType(thornProj.Type);
+                            if (flag == 0UL)
+                            {
+                                group.Rollback("WotG.AvatarThornIdle", "NoxusBoss", "EntityCensusSystem proj bit exhausted", Mod);
+                            }
+                            else
+                            {
+                                ParameterExpression bParam = Expression.Parameter(typeof(bool), "v");
+                                _setWotgThornsRendered = Expression.Lambda<Action<bool>>(
+                                    Expression.Call(setRendered, bParam), bParam)
+                                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                                _wotgThornProjFlag = flag;
+                                _wotgThornFaulted = false;
+
+                                group.Add(new Hook(prepMethod, (Action<Action<object>, object>)OnWotgAvatarThornPrepareTarget));
+                                hooked += group.Commit("WotG.AvatarThornIdle", "NoxusBoss", _ownedHooks, "PrepareTarget");
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _wotgThornProjFlag = 0UL;
+                    _setWotgThornsRendered = null;
+                    _wotgThornFaulted = false;
+                    group.Rollback("WotG.AvatarThornIdle", "NoxusBoss", ex.Message, Mod);
                 }
             }
 
@@ -1031,6 +1093,36 @@ namespace UltraOptimizer.Systems
             orig(self);
         }
 
+        private static void OnWotgAvatarThornPrepareTarget(Action<object> orig, object self)
+        {
+            bool skip = false;
+            if (!_wotgThornFaulted &&
+                OptimizerCache.ConfigLoaded &&
+                OptimizerCache.OptimizeLuminanceIdleOverhead &&
+                !Main.gameMenu)
+            {
+                try
+                {
+                    if (_wotgThornProjFlag != 0UL &&
+                        _setWotgThornsRendered != null &&
+                        !EntityCensusSystem.HasProjFlag(_wotgThornProjFlag))
+                    {
+                        _setWotgThornsRendered(false);
+                        skip = true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _wotgThornFaulted = true;
+                    PatchHealthRegistry.RecordRuntimeTrip("WotG.AvatarThornIdle", "NoxusBoss", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
+                }
+            }
+
+            if (!skip)
+                orig(self);
+        }
+
         // =====================================================================
         // 2. CalamityMod (v2.2.2)
         // =====================================================================
@@ -1461,6 +1553,9 @@ namespace UltraOptimizer.Systems
             _wotgShaderProjFlag = 0UL;
             _wotgShaderNpcFlag = 0UL;
             _getPetBlackHoleAnyTargets = null;
+            _wotgThornProjFlag = 0UL;
+            _setWotgThornsRendered = null;
+            _wotgThornFaulted = false;
             _getGenesisEffectActive = null;
             _getTileDistortionInUse = null;
             _getPermafrostKeepArea = null;

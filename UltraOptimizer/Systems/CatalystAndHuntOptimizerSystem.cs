@@ -75,6 +75,13 @@ namespace UltraOptimizer.Systems
         private static Func<Array> _huntGetCursorRopes;
         private static Func<Player, bool> _huntGetTendrilCursor;
 
+        // DarkSludge.DrawShapes + DrawSludge 100% lossless idle skip (v1.2.4+)
+        private static ulong _huntDarkSludgeProjFlag;
+        private static Func<bool> _huntHasDarkSludgeChunk;
+        private static Action _clearHuntDarkSludgeBridge;
+        private static bool _huntDarkSludgeActiveThisFrame;
+        private static bool _huntDarkSludgeFaulted;
+
         // Save-guarded CalamityHunt.Common.Systems.Config (case-insensitive: v1.1 camelCase & v1.2.4+ PascalCase)
         private static Type _huntCfgType;
         private static object _huntCfgInstance;
@@ -122,9 +129,10 @@ namespace UltraOptimizer.Systems
                 Assembly huntAsm = huntMod.Code;
                 int huntPartHooks = SetupHuntParticleSystem(huntAsm);
                 int huntMetaHooks = SetupHuntMetaballSkips(huntMod, huntAsm);
+                int huntDarkSludgeHooks = SetupHuntDarkSludgeSkip(huntMod, huntAsm);
                 int huntRtHooks = SetupHuntGoozmaRtCadence(huntAsm);
                 int huntMiscHooks = SetupHuntMiscSkips(huntAsm);
-                huntHooks = huntPartHooks + huntMetaHooks + huntRtHooks + huntMiscHooks;
+                huntHooks = huntPartHooks + huntMetaHooks + huntDarkSludgeHooks + huntRtHooks + huntMiscHooks;
                 if (huntRtHooks > 0)
                     PatchHealthRegistry.RecordActive("CalamityHunt.GoozmaRt", "CalamityHunt", huntRtHooks);
                 if (huntMiscHooks > 0)
@@ -632,6 +640,165 @@ namespace UltraOptimizer.Systems
         }
 
         // =====================================================================
+        // 3b. CalamityHunt DarkSludge.DrawShapes + DrawSludge lossless idle skip
+        // =====================================================================
+        private int SetupHuntDarkSludgeSkip(Mod huntMod, Assembly huntAsm)
+        {
+            const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+            Type darkSludgeType = huntAsm.GetType("CalamityHunt.Content.Projectiles.Weapons.Ranged.DarkSludge");
+            Type chunkType = huntAsm.GetType("CalamityHunt.Content.Particles.DarkSludgeChunk");
+            Type mainModType = huntAsm.GetType("CalamityHunt.CalamityHunt");
+            Type dprType = huntAsm.GetType("CalamityHunt.Common.Systems.Particles.DefaultParticleRenderer");
+            Type goozIface = huntAsm.GetType("CalamityHunt.Common.Systems.Particles.IGoozParticle");
+
+            if (darkSludgeType == null || chunkType == null || mainModType == null || dprType == null || goozIface == null)
+                return 0;
+
+            using var group = new AtomicPatchGroup();
+            try
+            {
+                if (!huntMod.TryFind<ModProjectile>("DarkSludge", out ModProjectile darkSludgeProj))
+                {
+                    group.Rollback("CalamityHunt.DarkSludgeIdle", "CalamityHunt", "DarkSludge ModProjectile not found", Mod);
+                    return 0;
+                }
+
+                ulong projFlag = EntityCensusSystem.RegisterProjType(darkSludgeProj.Type);
+                if (projFlag == 0UL)
+                {
+                    group.Rollback("CalamityHunt.DarkSludgeIdle", "CalamityHunt", "EntityCensusSystem proj bit exhausted", Mod);
+                    return 0;
+                }
+
+                PropertyInfo particlesProp = mainModType.GetProperty("Particles", sFlags);
+                FieldInfo deferredField = dprType.GetField("deferredParticles", iFlags);
+                FieldInfo immediateField = dprType.GetField("immediateParticles", iFlags);
+                MethodInfo drawShapes = darkSludgeType.GetMethod(
+                    "DrawShapes",
+                    iFlags | BindingFlags.DeclaredOnly,
+                    null,
+                    new[] { typeof(On_Main.orig_CheckMonoliths) },
+                    null);
+                MethodInfo drawSludge = darkSludgeType.GetMethod(
+                    "DrawSludge",
+                    iFlags | BindingFlags.DeclaredOnly,
+                    null,
+                    new[] { typeof(On_Main.orig_DoDraw_Tiles_Solid), typeof(Main) },
+                    null);
+
+                if (particlesProp == null || !particlesProp.CanRead ||
+                    deferredField == null || immediateField == null ||
+                    drawShapes == null || drawShapes.ReturnType != typeof(void) ||
+                    drawSludge == null || drawSludge.ReturnType != typeof(void))
+                {
+                    group.Rollback("CalamityHunt.DarkSludgeIdle", "CalamityHunt", "DarkSludge or ParticleRenderer signature changed", Mod);
+                    return 0;
+                }
+
+                Type bridgeType = typeof(HuntDarkSludgeChunkBridge<,,>).MakeGenericType(dprType, goozIface, chunkType);
+                MethodInfo initMethod = bridgeType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo clearMethod = bridgeType.GetMethod("Clear", BindingFlags.Static | BindingFlags.Public);
+                MethodInfo hasChunkMethod = bridgeType.GetMethod("HasAnyChunk", BindingFlags.Static | BindingFlags.Public);
+
+                if (initMethod == null || hasChunkMethod == null ||
+                    !(bool)initMethod.Invoke(null, new object[] { particlesProp, deferredField, immediateField }))
+                {
+                    group.Rollback("CalamityHunt.DarkSludgeIdle", "CalamityHunt", "DarkSludgeChunk bridge init failed", Mod);
+                    return 0;
+                }
+
+                _huntDarkSludgeProjFlag = projFlag;
+                _huntHasDarkSludgeChunk = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), hasChunkMethod);
+                if (clearMethod != null)
+                    _clearHuntDarkSludgeBridge = (Action)Delegate.CreateDelegate(typeof(Action), clearMethod);
+                _huntDarkSludgeActiveThisFrame = false;
+                _huntDarkSludgeFaulted = false;
+
+                group.Add(new Hook(
+                    drawShapes,
+                    (Action<Action<object, On_Main.orig_CheckMonoliths>, object, On_Main.orig_CheckMonoliths>)OnHuntDarkSludgeDrawShapes));
+                group.Add(new Hook(
+                    drawSludge,
+                    (Action<Action<object, On_Main.orig_DoDraw_Tiles_Solid, Main>, object, On_Main.orig_DoDraw_Tiles_Solid, Main>)OnHuntDarkSludgeDrawSludge));
+
+                return group.Commit("CalamityHunt.DarkSludgeIdle", "CalamityHunt", _ownedHooks, "DrawShapes+DrawSludge");
+            }
+            catch (Exception ex)
+            {
+                try { _clearHuntDarkSludgeBridge?.Invoke(); } catch { }
+                _clearHuntDarkSludgeBridge = null;
+                _huntHasDarkSludgeChunk = null;
+                _huntDarkSludgeProjFlag = 0UL;
+                _huntDarkSludgeActiveThisFrame = false;
+                _huntDarkSludgeFaulted = false;
+                group.Rollback("CalamityHunt.DarkSludgeIdle", "CalamityHunt", ex.Message, Mod);
+                return 0;
+            }
+        }
+
+        private static void OnHuntDarkSludgeDrawShapes(
+            Action<object, On_Main.orig_CheckMonoliths> orig,
+            object self,
+            On_Main.orig_CheckMonoliths origCheckMonoliths)
+        {
+            bool skip = false;
+            if (!_huntDarkSludgeFaulted &&
+                OptimizerCache.ConfigLoaded &&
+                OptimizerCache.SkipEmptyCalamityRenderTargets &&
+                !Main.gameMenu)
+            {
+                try
+                {
+                    bool hasActive =
+                        (_huntDarkSludgeProjFlag != 0UL && EntityCensusSystem.HasProjFlag(_huntDarkSludgeProjFlag)) ||
+                        (_huntHasDarkSludgeChunk != null && _huntHasDarkSludgeChunk());
+                    _huntDarkSludgeActiveThisFrame = hasActive;
+                    skip = !hasActive;
+                }
+                catch (Exception ex)
+                {
+                    _huntDarkSludgeFaulted = true;
+                    _huntDarkSludgeActiveThisFrame = true;
+                    PatchHealthRegistry.RecordRuntimeTrip("CalamityHunt.DarkSludgeIdle", "CalamityHunt", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
+                }
+            }
+            else
+            {
+                _huntDarkSludgeActiveThisFrame = true;
+            }
+
+            if (skip)
+            {
+                origCheckMonoliths();
+                return;
+            }
+
+            orig(self, origCheckMonoliths);
+        }
+
+        private static void OnHuntDarkSludgeDrawSludge(
+            Action<object, On_Main.orig_DoDraw_Tiles_Solid, Main> orig,
+            object self,
+            On_Main.orig_DoDraw_Tiles_Solid origDoDrawTiles,
+            Main main)
+        {
+            if (!_huntDarkSludgeFaulted &&
+                OptimizerCache.ConfigLoaded &&
+                OptimizerCache.SkipEmptyCalamityRenderTargets &&
+                !Main.gameMenu &&
+                !_huntDarkSludgeActiveThisFrame)
+            {
+                origDoDrawTiles(main);
+                return;
+            }
+
+            orig(self, origDoDrawTiles, main);
+        }
+
+        // =====================================================================
         // 4. Goozma 2000x2000 + 1024x1024 PreserveContents RT 2x cadence
         // =====================================================================
         private int SetupHuntGoozmaRtCadence(Assembly huntAsm)
@@ -1076,6 +1243,7 @@ namespace UltraOptimizer.Systems
             _catPlayerScanTick = uint.MaxValue;
             _catAnyPlayerFoam = false;
             _catNebulaActiveThisFrame = false;
+            _huntDarkSludgeActiveThisFrame = false;
             _huntRtWarmupCount = 0;
         }
 
@@ -1091,6 +1259,8 @@ namespace UltraOptimizer.Systems
             _clearHuntParticleBridge?.Invoke();
             _clearHuntParticleBridge = null;
             _resetHuntParticleScratch = null;
+            try { _clearHuntDarkSludgeBridge?.Invoke(); } catch { }
+            _clearHuntDarkSludgeBridge = null;
 
             _active = false;
             _huntLoaded = false;
@@ -1106,6 +1276,10 @@ namespace UltraOptimizer.Systems
             _huntGetCosmosParticlesCount = null;
             _huntGetShakerParticlesCount = null;
             _huntBlackHoleProjFlag = 0UL;
+            _huntDarkSludgeProjFlag = 0UL;
+            _huntHasDarkSludgeChunk = null;
+            _huntDarkSludgeActiveThisFrame = false;
+            _huntDarkSludgeFaulted = false;
             _huntMonsoonFilter = null;
             _huntMonsoonFilterLookedUp = false;
             _huntBlackHoleFilter = null;
@@ -1647,6 +1821,88 @@ namespace UltraOptimizer.Systems
                 }
 
                 orig(self, particle);
+            }
+        }
+
+        // =====================================================================
+        // Zero-alloc DarkSludgeChunk presence check for CalamityHunt v1.2.4+
+        // =====================================================================
+        private static class HuntDarkSludgeChunkBridge<TDpr, TIGooz, TChunk>
+            where TDpr : class
+            where TIGooz : class
+            where TChunk : class
+        {
+            private static Func<object> _getMainParticles;
+            private static Func<TDpr, List<TIGooz>> _getDeferred;
+            private static Func<TDpr, List<TIGooz>> _getImmediate;
+
+            public static bool Initialize(PropertyInfo particlesProp, FieldInfo deferredField, FieldInfo immediateField)
+            {
+                if (particlesProp == null || !particlesProp.CanRead ||
+                    deferredField == null || deferredField.FieldType != typeof(List<TIGooz>) ||
+                    immediateField == null || immediateField.FieldType != typeof(List<TIGooz>))
+                {
+                    return false;
+                }
+
+                _getMainParticles = Expression.Lambda<Func<object>>(
+                    Expression.Convert(Expression.Property(null, particlesProp), typeof(object)))
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                ParameterExpression r = Expression.Parameter(typeof(TDpr), "r");
+                _getDeferred = Expression.Lambda<Func<TDpr, List<TIGooz>>>(
+                    Expression.Field(r, deferredField), r)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                _getImmediate = Expression.Lambda<Func<TDpr, List<TIGooz>>>(
+                    Expression.Field(r, immediateField), r)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                return true;
+            }
+
+            public static void Clear()
+            {
+                _getMainParticles = null;
+                _getDeferred = null;
+                _getImmediate = null;
+            }
+
+            public static bool HasAnyChunk()
+            {
+                if (_getMainParticles == null || _getDeferred == null || _getImmediate == null)
+                    return true;
+
+                object raw = _getMainParticles();
+                if (raw == null)
+                    return false;
+
+                // Fail-open if another mod swapped CalamityHunt.Particles to a custom ParticleRenderer
+                if (raw is not TDpr dpr)
+                    return true;
+
+                List<TIGooz> def = _getDeferred(dpr);
+                if (def != null)
+                {
+                    int n = def.Count;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (def[i] is TChunk)
+                            return true;
+                    }
+                }
+
+                List<TIGooz> imm = _getImmediate(dpr);
+                if (imm != null)
+                {
+                    int n = imm.Count;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (imm[i] is TChunk)
+                            return true;
+                    }
+                }
+
+                return false;
             }
         }
     }

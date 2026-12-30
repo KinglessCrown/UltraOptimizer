@@ -1295,6 +1295,23 @@
           ]
         },
         {
+          "id": "WotG.AvatarThornIdle",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEcosystemIdleSystem.cs",
+          "optional": false,
+          "description": "AvatarOtherworldyThornRenderManager.PrepareTarget O(1) EntityCensus idle skip",
+          "checks": [
+            {
+              "type": "NoxusBoss.Content.NPCs.Bosses.Avatar.SpecificEffectManagers.AvatarOtherworldyThornRenderManager",
+              "properties": [
+                { "name": "ThornsWereRenderedLastFrame", "hasGetter": true, "hasSetter": true, "propertyType": "System.Boolean" }
+              ],
+              "methods": [
+                { "name": "PrepareTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }
+              ]
+            }
+          ]
+        },
+        {
           "id": "WotG.BossPerformanceAndConfig",
           "sourceFile": "UltraOptimizer/Systems/BossPerformanceSystem.cs",
           "optional": false,
@@ -1689,6 +1706,26 @@
               "methods": [{ "name": "PostUpdateNPCs", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }]
             }
           ]
+        },
+        {
+          "id": "CalamityHunt.DarkSludgeIdle",
+          "sourceFile": "UltraOptimizer/Systems/CatalystAndHuntOptimizerSystem.cs",
+          "optional": false,
+          "description": "DarkSludge.DrawShapes + DrawSludge lossless idle skip (v1.2.4+)",
+          "checks": [
+            {
+              "type": "CalamityHunt.Content.Projectiles.Weapons.Ranged.DarkSludge",
+              "methods": [
+                { "name": "DrawShapes", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] },
+                { "name": "DrawSludge", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DoDraw_Tiles_Solid", "Terraria.Main"] }
+              ]
+            },
+            { "type": "CalamityHunt.Content.Particles.DarkSludgeChunk" },
+            {
+              "type": "CalamityHunt.CalamityHunt",
+              "properties": [{ "name": "Particles", "hasGetter": true }]
+            }
+          ]
         }
       ]
     },
@@ -2010,6 +2047,76 @@
               ]
             },
             { "type": "VFXPlus.Common.ShaderParticle" }
+          ]
+        },
+        {
+          "id": "VFXPlus.PixelationIdle",
+          "sourceFile": "UltraOptimizer/Systems/ExtraModOptimizersSystem.cs",
+          "optional": false,
+          "description": "PixelationSystem.DrawTargets + DrawDustTargets lossless idle skip",
+          "checks": [
+            {
+              "type": "VFXPlus.Common.Drawing.PixelationTarget",
+              "fields": [{ "name": "renderTimer", "isStatic": false, "fieldType": "System.Int32" }]
+            },
+            {
+              "type": "VFXPlus.Common.Drawing.PixelationSystem",
+              "fields": [{ "name": "pixelationTargets", "isStatic": false }],
+              "methods": [
+                {
+                  "name": "DrawTargets",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Terraria.On_Main+orig_DrawCachedProjs",
+                    "Terraria.Main",
+                    "System.Collections.Generic.List`1<System.Int32>",
+                    "System.Boolean"
+                  ]
+                },
+                {
+                  "name": "DrawDustTargets",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": ["Terraria.On_Main+orig_DrawDust", "Terraria.Main"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "VFXPlus.AdditivePixelationIdle",
+          "sourceFile": "UltraOptimizer/Systems/ExtraModOptimizersSystem.cs",
+          "optional": false,
+          "description": "AdditivePixelationSystem.DrawTargets + DrawDustTargets lossless idle skip",
+          "checks": [
+            {
+              "type": "VFXPlus.Common.Drawing.AdditivePixelationSystem",
+              "fields": [{ "name": "pixelationTargets", "isStatic": false }],
+              "methods": [
+                {
+                  "name": "DrawTargets",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Terraria.On_Main+orig_DrawCachedProjs",
+                    "Terraria.Main",
+                    "System.Collections.Generic.List`1<System.Int32>",
+                    "System.Boolean"
+                  ]
+                },
+                {
+                  "name": "DrawDustTargets",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": ["Terraria.On_Main+orig_DrawDust", "Terraria.Main"]
+                }
+              ]
+            }
           ]
         }
       ]

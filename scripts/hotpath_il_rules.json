@@ -52,6 +52,22 @@
     {
       "type": "UltraOptimizer.Systems.CalamityFablesOptimizerSystem+FablesParticleBridge`1",
       "methods": ["OnSpawnParticle", "OnDrawAllParticles"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.CatalystAndHuntOptimizerSystem",
+      "methods": ["OnHuntDarkSludgeDrawShapes", "OnHuntDarkSludgeDrawSludge"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.CatalystAndHuntOptimizerSystem+HuntDarkSludgeChunkBridge`3",
+      "methods": ["HasAnyChunk"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.CalamityEcosystemIdleSystem",
+      "methods": ["OnWotgAvatarThornPrepareTarget"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.VfxPlusPixelationBridge`2",
+      "methods": ["HasAnyActiveTarget", "OnDrawTargets", "OnDrawDustTargets"]
     }
   ]
 }
