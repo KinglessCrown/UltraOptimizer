@@ -5,31 +5,34 @@ using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.Graphics.Effects;
+using Terraria.Graphics.Renderers;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Config;
 
 namespace UltraOptimizer.Systems
 {
     /// <summary>
-    /// Client-side optimizer for CatalystMod and CalamityHunt (zero hard dependencies, loaded only when either mod is present):
+    /// Client-side optimizer for CatalystMod and CalamityHunt (v1.1.x &amp; v1.2.4+; zero hard dependencies, loaded only when either mod is present):
     /// - CatalystMod:
     ///   1. NebulaManager.DrawToTarget &amp; DrawNebulaLayer 100% lossless idle skip: eliminates 4 full-screen RT swaps,
     ///      3 full-screen Clears, 3 full-screen shaders (GreenScreen + 4-texture NebulaSky), and 2 SpriteBatch breaks
     ///      every frame whenever NebParticles, NebMaskedSprites, Player foamParticleList1, and NebulaSpear/NovaBeam are all empty.
-    /// - CalamityHunt:
+    /// - CalamityHunt (dual-version v1.1.x ParticleSystem + v1.2.4+ DefaultParticleRenderer):
     ///   1. CosmosMetaball.DrawTarget &amp; ShakerSludgeMetaball.DrawTarget 100% lossless idle skip: eliminates 2 full-screen
     ///      RT renders, 2 full-screen shader passes, 6 SpriteBatch flushes, and 2x 1000-proj LINQ scans every frame when empty.
-    ///   2. ParticleSystem.Update &amp; Draw 100% lossless empty skip (eliminates 8 HashSet allocs + 4 SpriteBatch(Immediate)
-    ///      flushes/frame) + profile-gated spawn cap &amp; offscreen cull on ParticleSystem.Add.
+    ///   2. ParticleSystem (v1.1.x) / DefaultParticleRenderer (v1.2.4+) Update &amp; Draw 100% lossless empty skip
+    ///      + profile-gated spawn cap (always calling IPooledParticle.RestInPool() on v1.2.4+ drops to prevent pool leaks).
     ///   3. Goozma RenderTargetDrawContent (2000x2000 + 1024x1024 PreserveContents RTs) 2x cadence under BossRenderTargetCadence.
     ///   4. SlimeMonsoonSky zero-opacity filter ("HuntOfTheOldGods:SlimeMonsoon") suppression + GoozmaSystem/CursorSystem alloc skips.
-    ///   5. Fixed camelCase Config sync (monsoonLightning, stressShake, photosensitiveToggle, monsoonDistortion) under ExternalConfigGuard.
+    ///   5. Save-guarded Config sync (case-insensitive for both v1.1 camelCase &amp; v1.2.4+ PascalCase) under ExternalConfigGuard.
     /// 100% iOS/Android AOT-safe (PreferInterpretedExpressions).
     /// </summary>
     public class CatalystAndHuntOptimizerSystem : ModSystem
     {
+        private static readonly List<IDisposable> _ownedHooks = new();
         private static bool _active;
 
         // =====================================================================
@@ -72,7 +75,7 @@ namespace UltraOptimizer.Systems
         private static Func<Array> _huntGetCursorRopes;
         private static Func<Player, bool> _huntGetTendrilCursor;
 
-        // Save-guarded CalamityHunt.Common.Systems.Config (camelCase properties!)
+        // Save-guarded CalamityHunt.Common.Systems.Config (case-insensitive: v1.1 camelCase & v1.2.4+ PascalCase)
         private static Type _huntCfgType;
         private static object _huntCfgInstance;
         private static PropertyInfo _huntMonsoonLightningProp;
@@ -107,16 +110,25 @@ namespace UltraOptimizer.Systems
             bool huntCfg = false;
 
             if (ModLoader.TryGetMod("CatalystMod", out Mod catMod) && catMod.Code != null)
+            {
                 catHooks = SetupCatalystNebulaSkip(catMod, catMod.Code);
+                if (catHooks > 0)
+                    PatchHealthRegistry.RecordActive("Catalyst.NebulaSkip", "CatalystMod", catHooks);
+            }
 
             if (ModLoader.TryGetMod("CalamityHunt", out Mod huntMod) && huntMod.Code != null)
             {
                 _huntLoaded = true;
                 Assembly huntAsm = huntMod.Code;
-                huntHooks += SetupHuntParticleSystem(huntAsm);
-                huntHooks += SetupHuntMetaballSkips(huntMod, huntAsm);
-                huntHooks += SetupHuntGoozmaRtCadence(huntAsm);
-                huntHooks += SetupHuntMiscSkips(huntAsm);
+                int huntPartHooks = SetupHuntParticleSystem(huntAsm);
+                int huntMetaHooks = SetupHuntMetaballSkips(huntMod, huntAsm);
+                int huntRtHooks = SetupHuntGoozmaRtCadence(huntAsm);
+                int huntMiscHooks = SetupHuntMiscSkips(huntAsm);
+                huntHooks = huntPartHooks + huntMetaHooks + huntRtHooks + huntMiscHooks;
+                if (huntRtHooks > 0)
+                    PatchHealthRegistry.RecordActive("CalamityHunt.GoozmaRt", "CalamityHunt", huntRtHooks);
+                if (huntMiscHooks > 0)
+                    PatchHealthRegistry.RecordActive("CalamityHunt.MiscIdle", "CalamityHunt", huntMiscHooks);
                 huntCfg = BindHuntClientConfig(huntAsm);
             }
 
@@ -294,18 +306,85 @@ namespace UltraOptimizer.Systems
         }
 
         // =====================================================================
-        // 2. CalamityHunt ParticleSystem empty skip + spawn gate/cap
+        // 2. CalamityHunt ParticleSystem (v1.1.x) / DefaultParticleRenderer (v1.2.4+)
         // =====================================================================
         private int SetupHuntParticleSystem(Assembly huntAsm)
         {
+            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+            // First try CalamityHunt v1.2.4+ DefaultParticleRenderer + IGoozParticle
+            Type dprType = huntAsm.GetType("CalamityHunt.Common.Systems.Particles.DefaultParticleRenderer");
+            Type goozIface = huntAsm.GetType("CalamityHunt.Common.Systems.Particles.IGoozParticle");
+            if (dprType != null && goozIface != null && typeof(IPooledParticle).IsAssignableFrom(goozIface))
+            {
+                using var group = new AtomicPatchGroup();
+                try
+                {
+                    FieldInfo deferredField = dprType.GetField("deferredParticles", iFlags);
+                    FieldInfo immediateField = dprType.GetField("immediateParticles", iFlags);
+                    MethodInfo updateMethod = dprType.GetMethod("Update", iFlags | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+                    MethodInfo drawMethod = dprType.GetMethod("Draw", iFlags | BindingFlags.DeclaredOnly, null, new[] { typeof(SpriteBatch) }, null);
+                    MethodInfo addMethod = dprType.GetMethod("Add", iFlags | BindingFlags.DeclaredOnly, null, new[] { goozIface }, null);
+
+                    if (deferredField == null || immediateField == null || updateMethod == null || drawMethod == null)
+                    {
+                        group.Rollback("CalamityHunt.Particles", "CalamityHunt", "DefaultParticleRenderer fields/methods changed", Mod);
+                        return 0;
+                    }
+
+                    Type bridgeType = typeof(HuntV2ParticleBridge<,>).MakeGenericType(dprType, goozIface);
+                    MethodInfo initMethod = bridgeType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
+                    MethodInfo clearMethod = bridgeType.GetMethod("Clear", BindingFlags.Static | BindingFlags.Public);
+                    MethodInfo onUpdate = bridgeType.GetMethod("OnUpdate", BindingFlags.Static | BindingFlags.Public);
+                    MethodInfo onDraw = bridgeType.GetMethod("OnDraw", BindingFlags.Static | BindingFlags.Public);
+                    MethodInfo onAdd = bridgeType.GetMethod("OnAdd", BindingFlags.Static | BindingFlags.Public);
+
+                    if (initMethod == null || onUpdate == null || onDraw == null ||
+                        !(bool)initMethod.Invoke(null, new object[] { deferredField, immediateField, huntAsm }))
+                    {
+                        group.Rollback("CalamityHunt.Particles", "CalamityHunt", "DefaultParticleRenderer bridge init failed", Mod);
+                        return 0;
+                    }
+
+                    if (clearMethod != null)
+                        _clearHuntParticleBridge = (Action)Delegate.CreateDelegate(typeof(Action), clearMethod);
+
+                    Type origUpdateType = typeof(Action<>).MakeGenericType(dprType);
+                    Type hookUpdateType = typeof(Action<,>).MakeGenericType(origUpdateType, dprType);
+                    group.Add(new Hook(updateMethod, Delegate.CreateDelegate(hookUpdateType, onUpdate)));
+
+                    Type origDrawType = typeof(Action<,>).MakeGenericType(dprType, typeof(SpriteBatch));
+                    Type hookDrawType = typeof(Action<,,>).MakeGenericType(origDrawType, dprType, typeof(SpriteBatch));
+                    group.Add(new Hook(drawMethod, Delegate.CreateDelegate(hookDrawType, onDraw)));
+
+                    if (addMethod != null && onAdd != null)
+                    {
+                        Type origAddType = typeof(Action<,>).MakeGenericType(dprType, goozIface);
+                        Type hookAddType = typeof(Action<,,>).MakeGenericType(origAddType, dprType, goozIface);
+                        group.Add(new Hook(addMethod, Delegate.CreateDelegate(hookAddType, onAdd)));
+                    }
+
+                    return group.Commit("CalamityHunt.Particles", "CalamityHunt", _ownedHooks, "v1.2.4+ DefaultParticleRenderer");
+                }
+                catch (Exception ex)
+                {
+                    try { _clearHuntParticleBridge?.Invoke(); } catch { }
+                    _clearHuntParticleBridge = null;
+                    group.Rollback("CalamityHunt.Particles", "CalamityHunt", ex.Message, Mod);
+                    return 0;
+                }
+            }
+
+            // Legacy CalamityHunt v1.1.x ParticleSystem path
             try
             {
-                const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-
                 Type psType = huntAsm.GetType("CalamityHunt.Common.Systems.Particles.ParticleSystem");
                 Type particleType = huntAsm.GetType("CalamityHunt.Common.Systems.Particles.Particle");
                 if (psType == null || particleType == null)
+                {
+                    PatchHealthRegistry.RecordAutoDisabled("CalamityHunt.Particles", "CalamityHunt", "ParticleRenderer/ParticleSystem not found", Mod);
                     return 0;
+                }
 
                 FieldInfo particlesField = psType.GetField("particles", iFlags);
                 MethodInfo addMethod = psType.GetMethod("Add", iFlags | BindingFlags.DeclaredOnly, null, new[] { particleType }, null);
@@ -313,7 +392,10 @@ namespace UltraOptimizer.Systems
                 MethodInfo drawMethod = psType.GetMethod("Draw", iFlags | BindingFlags.DeclaredOnly, null, new[] { typeof(SpriteBatch), typeof(bool) }, null);
 
                 if (particlesField == null || updateMethod == null || drawMethod == null)
+                {
+                    PatchHealthRegistry.RecordAutoDisabled("CalamityHunt.Particles", "CalamityHunt", "ParticleSystem signature changed", Mod);
                     return 0;
+                }
 
                 Type bridgeType = typeof(HuntParticleBridge<,>).MakeGenericType(psType, particleType);
                 MethodInfo initMethod = bridgeType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
@@ -355,11 +437,15 @@ namespace UltraOptimizer.Systems
                     hooked++;
                 }
 
+                if (hooked > 0)
+                    PatchHealthRegistry.RecordActive("CalamityHunt.Particles", "CalamityHunt", hooked, "v1.1.x ParticleSystem");
+
                 return hooked;
             }
             catch (Exception ex)
             {
                 Mod.Logger.Warn($"CatalystAndHuntOpt CalamityHunt ParticleSystem skipped: {ex.Message}");
+                PatchHealthRegistry.RecordAutoDisabled("CalamityHunt.Particles", "CalamityHunt", ex.Message, Mod);
                 return 0;
             }
         }
@@ -369,19 +455,89 @@ namespace UltraOptimizer.Systems
         // =====================================================================
         private int SetupHuntMetaballSkips(Mod huntMod, Assembly huntAsm)
         {
-            int hooked = 0;
             const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
             const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
+            if (huntMod.TryFind<ModProjectile>("StellarBlackHole", out ModProjectile blackHole))
+                _huntBlackHoleProjFlag = EntityCensusSystem.RegisterProjType(blackHole.Type);
+
+            // First try CalamityHunt v1.2.4+ static ParticleRenderer Particles { get; } backed by DefaultParticleRenderer
+            Type dprType = huntAsm.GetType("CalamityHunt.Common.Systems.Particles.DefaultParticleRenderer");
+            FieldInfo v2Deferred = dprType?.GetField("deferredParticles", iFlags);
+            FieldInfo v2Immediate = dprType?.GetField("immediateParticles", iFlags);
+            if (dprType != null && v2Deferred != null && v2Immediate != null)
+            {
+                using var group = new AtomicPatchGroup();
+                try
+                {
+                    Type cosmosType = huntAsm.GetType("CalamityHunt.Common.Graphics.RenderTargets.CosmosMetaball");
+                    if (cosmosType != null && _huntBlackHoleProjFlag != 0UL)
+                    {
+                        PropertyInfo psProp = cosmosType.GetProperty("Particles", sFlags);
+                        MethodInfo drawTarget = cosmosType.GetMethod(
+                            "DrawTarget",
+                            iFlags | BindingFlags.DeclaredOnly,
+                            null,
+                            new[] { typeof(On_Main.orig_DoDraw_DrawNPCsOverTiles), typeof(Main) },
+                            null);
+                        if (psProp != null && drawTarget != null)
+                        {
+                            _huntGetCosmosParticlesCount = CompileV2MetaballRendererCount(psProp, dprType, v2Deferred, v2Immediate);
+                            if (_huntGetCosmosParticlesCount != null)
+                            {
+                                group.Add(new Hook(
+                                    drawTarget,
+                                    (Action<Action<object, On_Main.orig_DoDraw_DrawNPCsOverTiles, Main>, object, On_Main.orig_DoDraw_DrawNPCsOverTiles, Main>)OnCosmosDrawTarget));
+                            }
+                        }
+                    }
+
+                    Type shakerType = huntAsm.GetType("CalamityHunt.Common.Graphics.RenderTargets.ShakerSludgeMetaball");
+                    if (shakerType != null)
+                    {
+                        PropertyInfo psProp = shakerType.GetProperty("Particles", sFlags);
+                        MethodInfo drawTarget = shakerType.GetMethod(
+                            "DrawTarget",
+                            iFlags | BindingFlags.DeclaredOnly,
+                            null,
+                            new[] { typeof(On_Main.orig_DoDraw_DrawNPCsOverTiles), typeof(Main) },
+                            null);
+                        if (psProp != null && drawTarget != null)
+                        {
+                            _huntGetShakerParticlesCount = CompileV2MetaballRendererCount(psProp, dprType, v2Deferred, v2Immediate);
+                            if (_huntGetShakerParticlesCount != null)
+                            {
+                                group.Add(new Hook(
+                                    drawTarget,
+                                    (Action<Action<object, On_Main.orig_DoDraw_DrawNPCsOverTiles, Main>, object, On_Main.orig_DoDraw_DrawNPCsOverTiles, Main>)OnShakerDrawTarget));
+                            }
+                        }
+                    }
+
+                    if (group.Count > 0)
+                        return group.Commit("CalamityHunt.Metaballs", "CalamityHunt", _ownedHooks, "v1.2.4+ Particles");
+
+                    group.Rollback("CalamityHunt.Metaballs", "CalamityHunt", "Cosmos/Shaker DrawTarget not found", Mod);
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    group.Rollback("CalamityHunt.Metaballs", "CalamityHunt", ex.Message, Mod);
+                    return 0;
+                }
+            }
+
+            // Legacy CalamityHunt v1.1.x static ParticleSystem particles field
+            int hooked = 0;
             try
             {
                 Type psType = huntAsm.GetType("CalamityHunt.Common.Systems.Particles.ParticleSystem");
                 FieldInfo innerSetField = psType?.GetField("particles", iFlags);
                 if (psType == null || innerSetField == null)
+                {
+                    PatchHealthRegistry.RecordAutoDisabled("CalamityHunt.Metaballs", "CalamityHunt", "ParticleSystem/DefaultParticleRenderer not found", Mod);
                     return 0;
-
-                if (huntMod.TryFind<ModProjectile>("StellarBlackHole", out ModProjectile blackHole))
-                    _huntBlackHoleProjFlag = EntityCensusSystem.RegisterProjType(blackHole.Type);
+                }
 
                 Type cosmosType = huntAsm.GetType("CalamityHunt.Common.Graphics.RenderTargets.CosmosMetaball");
                 if (cosmosType != null && _huntBlackHoleProjFlag != 0UL)
@@ -428,10 +584,14 @@ namespace UltraOptimizer.Systems
                         }
                     }
                 }
+
+                if (hooked > 0)
+                    PatchHealthRegistry.RecordActive("CalamityHunt.Metaballs", "CalamityHunt", hooked, "v1.1.x particles");
             }
             catch (Exception ex)
             {
                 Mod.Logger.Warn($"CatalystAndHuntOpt CalamityHunt Metaball skips failed: {ex.Message}");
+                PatchHealthRegistry.RecordAutoDisabled("CalamityHunt.Metaballs", "CalamityHunt", ex.Message, Mod);
             }
 
             return hooked;
@@ -921,6 +1081,12 @@ namespace UltraOptimizer.Systems
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+
             RestoreHuntConfig();
             _clearHuntParticleBridge?.Invoke();
             _clearHuntParticleBridge = null;
@@ -1013,6 +1179,59 @@ namespace UltraOptimizer.Systems
                             Expression.ReferenceEqual(setVar, Expression.Constant(null, innerSetField.FieldType)),
                             Expression.Constant(0),
                             Expression.Property(setVar, countProp)))));
+
+            return Expression.Lambda<Func<int>>(body).Compile(OptimizerCache.PreferInterpretedExpressions);
+        }
+
+        private static Func<int> CompileV2MetaballRendererCount(
+            PropertyInfo staticRendererProp,
+            Type defaultRendererType,
+            FieldInfo deferredField,
+            FieldInfo immediateField)
+        {
+            PropertyInfo defCount = deferredField.FieldType.GetProperty("Count", BindingFlags.Instance | BindingFlags.Public);
+            PropertyInfo immCount = immediateField.FieldType.GetProperty("Count", BindingFlags.Instance | BindingFlags.Public);
+            if (defCount == null || defCount.PropertyType != typeof(int) ||
+                immCount == null || immCount.PropertyType != typeof(int))
+            {
+                return null;
+            }
+
+            // (DefaultParticleRenderer)(staticRendererProp.GetValue(null) as DefaultParticleRenderer)
+            ParameterExpression rawVar = Expression.Variable(staticRendererProp.PropertyType, "raw");
+            ParameterExpression dprVar = Expression.Variable(defaultRendererType, "dpr");
+            ParameterExpression defVar = Expression.Variable(deferredField.FieldType, "def");
+            ParameterExpression immVar = Expression.Variable(immediateField.FieldType, "imm");
+
+            Expression defExpr = Expression.Block(
+                new[] { defVar },
+                Expression.Assign(defVar, Expression.Field(dprVar, deferredField)),
+                Expression.Condition(
+                    Expression.ReferenceEqual(defVar, Expression.Constant(null, deferredField.FieldType)),
+                    Expression.Constant(0),
+                    Expression.Property(defVar, defCount)));
+
+            Expression immExpr = Expression.Block(
+                new[] { immVar },
+                Expression.Assign(immVar, Expression.Field(dprVar, immediateField)),
+                Expression.Condition(
+                    Expression.ReferenceEqual(immVar, Expression.Constant(null, immediateField.FieldType)),
+                    Expression.Constant(0),
+                    Expression.Property(immVar, immCount)));
+
+            Expression body = Expression.Block(
+                new[] { rawVar, dprVar },
+                Expression.Assign(rawVar, Expression.Property(null, staticRendererProp)),
+                Expression.Condition(
+                    Expression.ReferenceEqual(rawVar, Expression.Constant(null, staticRendererProp.PropertyType)),
+                    Expression.Constant(0),
+                    Expression.Block(
+                        Expression.Assign(dprVar, Expression.TypeAs(rawVar, defaultRendererType)),
+                        Expression.Condition(
+                            Expression.ReferenceEqual(dprVar, Expression.Constant(null, defaultRendererType)),
+                            // Fail-open (1) if a custom non-DefaultParticleRenderer is swapped in
+                            Expression.Constant(1),
+                            Expression.Add(defExpr, immExpr)))));
 
             return Expression.Lambda<Func<int>>(body).Compile(OptimizerCache.PreferInterpretedExpressions);
         }
@@ -1310,6 +1529,120 @@ namespace UltraOptimizer.Systems
                             : OptimizerCache.GetEffectiveCalamityParticleCap();
                         if (set != null && (cap <= 0 || set.Count >= cap))
                             return;
+                    }
+                }
+
+                orig(self, particle);
+            }
+        }
+
+        // =====================================================================
+        // Generic Bridge for CalamityHunt v1.2.4+ DefaultParticleRenderer
+        // =====================================================================
+        private static class HuntV2ParticleBridge<TRenderer, TIGooz>
+            where TRenderer : class
+            where TIGooz : class, IPooledParticle
+        {
+            private static Func<TRenderer, List<TIGooz>> _getDeferred;
+            private static Func<TRenderer, List<TIGooz>> _getImmediate;
+            private static Func<object> _getCosmosRenderer;
+            private static Func<object> _getShakerRenderer;
+
+            public static bool Initialize(FieldInfo deferredField, FieldInfo immediateField, Assembly huntAsm)
+            {
+                if (deferredField.FieldType != typeof(List<TIGooz>) ||
+                    immediateField.FieldType != typeof(List<TIGooz>))
+                {
+                    return false;
+                }
+
+                ParameterExpression r = Expression.Parameter(typeof(TRenderer), "r");
+                _getDeferred = Expression.Lambda<Func<TRenderer, List<TIGooz>>>(
+                    Expression.Field(r, deferredField), r)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+                _getImmediate = Expression.Lambda<Func<TRenderer, List<TIGooz>>>(
+                    Expression.Field(r, immediateField), r)
+                    .Compile(OptimizerCache.PreferInterpretedExpressions);
+
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                PropertyInfo cosmosProp = huntAsm.GetType("CalamityHunt.Common.Graphics.RenderTargets.CosmosMetaball")?.GetProperty("Particles", sFlags);
+                if (cosmosProp != null)
+                {
+                    _getCosmosRenderer = Expression.Lambda<Func<object>>(
+                        Expression.Convert(Expression.Property(null, cosmosProp), typeof(object)))
+                        .Compile(OptimizerCache.PreferInterpretedExpressions);
+                }
+
+                PropertyInfo shakerProp = huntAsm.GetType("CalamityHunt.Common.Graphics.RenderTargets.ShakerSludgeMetaball")?.GetProperty("Particles", sFlags);
+                if (shakerProp != null)
+                {
+                    _getShakerRenderer = Expression.Lambda<Func<object>>(
+                        Expression.Convert(Expression.Property(null, shakerProp), typeof(object)))
+                        .Compile(OptimizerCache.PreferInterpretedExpressions);
+                }
+
+                return true;
+            }
+
+            public static void Clear()
+            {
+                _getDeferred = null;
+                _getImmediate = null;
+                _getCosmosRenderer = null;
+                _getShakerRenderer = null;
+            }
+
+            private static int GetActiveCount(TRenderer self)
+            {
+                int count = 0;
+                List<TIGooz> def = _getDeferred?.Invoke(self);
+                if (def != null) count += def.Count;
+                List<TIGooz> imm = _getImmediate?.Invoke(self);
+                if (imm != null) count += imm.Count;
+                return count;
+            }
+
+            public static void OnUpdate(Action<TRenderer> orig, TRenderer self)
+            {
+                if (OptimizerCache.ConfigLoaded && self != null && GetActiveCount(self) == 0)
+                    return;
+
+                orig(self);
+            }
+
+            public static void OnDraw(Action<TRenderer, SpriteBatch> orig, TRenderer self, SpriteBatch sb)
+            {
+                if (OptimizerCache.ConfigLoaded && self != null && GetActiveCount(self) == 0)
+                    return;
+
+                orig(self, sb);
+            }
+
+            public static void OnAdd(Action<TRenderer, TIGooz> orig, TRenderer self, TIGooz particle)
+            {
+                if (particle == null || Main.dedServ)
+                {
+                    orig(self, particle);
+                    return;
+                }
+
+                if (OptimizerCache.ConfigLoaded && !Main.gameMenu && self != null &&
+                    !OptimizerCache.ShouldBypassParticlesForCalmPC && !OptimizerCache.IsMaximumParticles)
+                {
+                    bool isMetaball = ReferenceEquals(self, _getCosmosRenderer?.Invoke()) ||
+                                      ReferenceEquals(self, _getShakerRenderer?.Invoke());
+
+                    if (isMetaball ? OptimizerCache.OptimizeCalamityMetaballs : OptimizerCache.OptimizeCalamityParticles)
+                    {
+                        int cap = isMetaball
+                            ? OptimizerCache.GetEffectiveCalamityMetaballCap()
+                            : OptimizerCache.GetEffectiveCalamityParticleCap();
+                        if (cap <= 0 || GetActiveCount(self) >= cap)
+                        {
+                            // Always return dropped pooled particles to their ParticlePool to prevent pool leaks
+                            particle.RestInPool();
+                            return;
+                        }
                     }
                 }
 

@@ -4,6 +4,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.Graphics.Effects;
 using Terraria.ModLoader;
@@ -11,15 +12,15 @@ using Terraria.ModLoader;
 namespace UltraOptimizer.Systems
 {
     /// <summary>
-    /// Weak-referenced InnoVault (v1.9.101 - v1.9.106+) backend &amp; particle optimizer
+    /// Weak-referenced InnoVault (v1.9.101 - v1.9.107+) backend &amp; particle optimizer
     /// (zero overlap with MobilePerfSuite's ItemRebuildLoader / TileRebuildLoader.PreDraw ILHooks):
-    /// - Pre-filtered, zero-closure RenderHandleLoader.DrawBatch &amp; FilterManager_EndCapture dispatch
-    ///   (cuts ~2,600 per-frame closure/delegate allocations and ~87% empty virtual calls while
-    ///   auto-adapting to new v1.9.106+ stages and falling back cleanly to orig on unknown stages).
+    /// - Pre-filtered, zero-closure RenderHandleLoader.DrawBatch (both legacy 2-arg v1.9.101 and
+    ///   v1.9.106+/v1.9.107 6-arg PlayerDrawPass pipeline) &amp; FilterManager_EndCapture dispatch
+    ///   (cuts ~87% empty virtual calls, skips empty stages before GetRenderTargets(), and skips
+    ///   ActorRender when 0 Actors are active while preserving all upstream error recovery &amp; pass checks).
     /// - Pre-filtered RenderHandleSystem.PostUpdateEverything dispatch (runs only the ~36 handles
     ///   overriding UpdateBySystem while preserving exact index and ignoreBug countdown).
-    /// - Skips InnoVault.Actors.ActorRender across all 5 draw stages when 0 Actors are active
-    ///   (saves 7 empty SpriteBatch Begin/End GPU flushes/frame while preserving exact SpriteBatch state).
+    /// - Direct ActorRender fallback skip if DrawBatch signature ever changes in a future InnoVault update.
     /// - Skips TileRebuildLoader.On_TileDrawing_DrawHook's 2 empty SpriteBatch End/Begin GPU flushes
     ///   when no TileProcessors are active and HookPreTileDraw is empty.
     /// - Spawn-time cap on PRTLoader.AddParticle plus scoped Overhaul sword-swing throttling
@@ -31,6 +32,7 @@ namespace UltraOptimizer.Systems
     /// </summary>
     public class InnoVaultOptimizerSystem : ModSystem
     {
+        private static readonly List<IDisposable> _ownedHooks = new();
         private static Action _clearRenderBridge;
         private static Action _resetRenderBridge;
         private static Action _clearPrtSpawnBridge;
@@ -42,7 +44,7 @@ namespace UltraOptimizer.Systems
         private static Func<int> _getPreTileDrawHookCount;
         private static bool _tileDrawGuardFaulted;
 
-        // Direct ActorRender zero-actor fallback (for InnoVault v1.9.106+ where DrawBatch signature changed)
+        // Direct ActorRender zero-actor fallback (if DrawBatch signature changes in a future update)
         private static bool _drawBatchHooked;
         private static Func<int> _directGetActiveActorCount;
 
@@ -69,33 +71,73 @@ namespace UltraOptimizer.Systems
             bool tileFlushYielded = OptimizerCache.ShouldYieldMobilePerfInnoVaultTileFlush;
             bool tileFlushOk = false;
             if (tileFlushYielded)
+            {
                 OptimizerCache.RecordMobilePerfAbort("InnoVaultTileRebuildEmptyFlush");
+                PatchHealthRegistry.RecordYielded("InnoVault.TileFlush", "InnoVault", "MobilePerfSuite");
+            }
             else
+            {
                 tileFlushOk = SetupTileRebuildFlushGuard(ivAsm);
+                if (tileFlushOk)
+                    PatchHealthRegistry.RecordActive("InnoVault.TileFlush", "InnoVault", 1);
+            }
             bool prtOk = SetupPrtTrimmer(ivAsm);
             int prtSpawnHooks = SetupPrtSpawnGate(ivAsm);
+            if (prtSpawnHooks > 0)
+                PatchHealthRegistry.RecordActive("InnoVault.PrtGate", "InnoVault", prtSpawnHooks);
 
             if (rhOk || directActorHooks > 0 || tileFlushOk || tileFlushYielded || prtOk || prtSpawnHooks > 0)
             {
                 string tileFlushState = tileFlushYielded ? "yielded(MobilePerfSuite)" : tileFlushOk.ToString();
                 Mod.Logger.Info(
-                    $"InnoVaultOpt: active (renderHandleDispatch={rhOk}, directActorSkip={directActorHooks}, emptyTileFlushSkip={tileFlushState}, safePrtTrim={prtOk}, prtSpawnHooks={prtSpawnHooks}).");
+                    $"InnoVaultOpt: active (renderHandleDispatch={rhOk}, drawBatchHooked={_drawBatchHooked}, directActorSkip={directActorHooks}, emptyTileFlushSkip={tileFlushState}, safePrtTrim={prtOk}, prtSpawnHooks={prtSpawnHooks}).");
             }
         }
 
         private bool SetupRenderHandleOptimization(Assembly ivAsm)
         {
+            using var group = new AtomicPatchGroup();
             try
             {
                 Type loaderType = ivAsm.GetType("InnoVault.RenderHandles.RenderHandleLoader");
                 Type handleType = ivAsm.GetType("InnoVault.RenderHandles.RenderHandle");
                 if (loaderType == null || handleType == null)
+                {
+                    group.Rollback("InnoVault.RenderHandle", "InnoVault", "RenderHandleLoader/RenderHandle not found", Mod);
                     return false;
+                }
 
                 const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
                 Type actionOfHandle = typeof(Action<>).MakeGenericType(handleType);
-                MethodInfo drawBatch = loaderType.GetMethod("DrawBatch", sFlags, null, new[] { typeof(string), actionOfHandle }, null);
+                Type listOfHandle = typeof(List<>).MakeGenericType(handleType);
+                MethodInfo drawBatchLegacy = loaderType.GetMethod("DrawBatch", sFlags, null, new[] { typeof(string), actionOfHandle }, null);
+
+                // InnoVault v1.9.106+ / v1.9.107 6-arg DrawBatch(string, bool, PlayerDrawPass, List<RenderHandle>, bool, Action<RenderHandle>)
+                MethodInfo drawBatchV2 = null;
+                Type drawBatchV2PassType = null;
+                if (drawBatchLegacy == null)
+                {
+                    MethodInfo[] allStatic = loaderType.GetMethods(sFlags);
+                    for (int i = 0; i < allStatic.Length; i++)
+                    {
+                        MethodInfo m = allStatic[i];
+                        if (m.Name != "DrawBatch" || m.ReturnType != typeof(void))
+                            continue;
+                        ParameterInfo[] ps = m.GetParameters();
+                        if (ps.Length == 6 &&
+                            ps[0].ParameterType == typeof(string) &&
+                            ps[1].ParameterType == typeof(bool) &&
+                            ps[3].ParameterType == listOfHandle &&
+                            ps[4].ParameterType == typeof(bool) &&
+                            ps[5].ParameterType == actionOfHandle)
+                        {
+                            drawBatchV2 = m;
+                            drawBatchV2PassType = ps[2].ParameterType;
+                            break;
+                        }
+                    }
+                }
 
                 MethodInfo endCapture = loaderType.GetMethod(
                     "FilterManager_EndCapture",
@@ -112,8 +154,11 @@ namespace UltraOptimizer.Systems
                     },
                     null);
 
-                if (drawBatch == null && endCapture == null)
+                if (drawBatchLegacy == null && drawBatchV2 == null && endCapture == null)
+                {
+                    group.Rollback("InnoVault.RenderHandle", "InnoVault", "DrawBatch & FilterManager_EndCapture not found", Mod);
                     return false;
+                }
 
                 Type bridgeType = typeof(InnoVaultRenderHandleBridge<>).MakeGenericType(handleType);
                 MethodInfo initMethod = bridgeType.GetMethod("Initialize", BindingFlags.Static | BindingFlags.Public);
@@ -128,18 +173,36 @@ namespace UltraOptimizer.Systems
 
                 bool initialized = (bool)initMethod.Invoke(null, new object[] { ivAsm, loaderType });
                 if (!initialized)
+                {
+                    group.Rollback("InnoVault.RenderHandle", "InnoVault", "RenderHandle bridge init failed", Mod);
                     return false;
+                }
 
-                int hooked = 0;
-
-                if (drawBatch != null && drawBatch.ReturnType == typeof(void) && onDrawBatch != null)
+                string modeLabel = "EndCapture";
+                if (drawBatchLegacy != null && drawBatchLegacy.ReturnType == typeof(void) && onDrawBatch != null)
                 {
                     Type origType = typeof(Action<,>).MakeGenericType(typeof(string), actionOfHandle);
                     Type hookType = typeof(Action<,,>).MakeGenericType(origType, typeof(string), actionOfHandle);
                     Delegate hookDel = Delegate.CreateDelegate(hookType, onDrawBatch);
-                    MonoModHooks.Add(drawBatch, hookDel);
+                    group.Add(new Hook(drawBatchLegacy, hookDel));
                     _drawBatchHooked = true;
-                    hooked++;
+                    modeLabel = "v1.9.101 DrawBatch";
+                }
+                else if (drawBatchV2 != null && drawBatchV2PassType != null)
+                {
+                    Type v2BridgeType = typeof(InnoVaultDrawBatchV2Bridge<,>).MakeGenericType(handleType, drawBatchV2PassType);
+                    MethodInfo onDrawBatchV2 = v2BridgeType.GetMethod("OnDrawBatchV2", BindingFlags.Static | BindingFlags.Public);
+                    if (onDrawBatchV2 != null)
+                    {
+                        Type origType = typeof(Action<,,,,,>).MakeGenericType(
+                            typeof(string), typeof(bool), drawBatchV2PassType, listOfHandle, typeof(bool), actionOfHandle);
+                        Type hookType = typeof(Action<,,,,,,>).MakeGenericType(
+                            origType, typeof(string), typeof(bool), drawBatchV2PassType, listOfHandle, typeof(bool), actionOfHandle);
+                        Delegate hookDel = Delegate.CreateDelegate(hookType, onDrawBatchV2);
+                        group.Add(new Hook(drawBatchV2, hookDel));
+                        _drawBatchHooked = true;
+                        modeLabel = "v1.9.106+ DrawBatch";
+                    }
                 }
 
                 if (endCapture != null && endCapture.ReturnType == typeof(void) && onEndCapture != null)
@@ -147,8 +210,7 @@ namespace UltraOptimizer.Systems
                     Delegate hookDel = Delegate.CreateDelegate(
                         typeof(Action<Action<On_FilterManager.orig_EndCapture, FilterManager, RenderTarget2D, RenderTarget2D, RenderTarget2D, Color>, On_FilterManager.orig_EndCapture, FilterManager, RenderTarget2D, RenderTarget2D, RenderTarget2D, Color>),
                         onEndCapture);
-                    MonoModHooks.Add(endCapture, hookDel);
-                    hooked++;
+                    group.Add(new Hook(endCapture, hookDel));
                 }
 
                 Type rhSysType = ivAsm.GetType("InnoVault.RenderHandles.RenderHandleSystem");
@@ -161,13 +223,13 @@ namespace UltraOptimizer.Systems
                 if (sysPostUpdate != null && sysPostUpdate.ReturnType == typeof(void) && onSystemUpdate != null)
                 {
                     Delegate hookDel = Delegate.CreateDelegate(typeof(Action<Action<object>, object>), onSystemUpdate);
-                    MonoModHooks.Add(sysPostUpdate, hookDel);
-                    hooked++;
+                    group.Add(new Hook(sysPostUpdate, hookDel));
                 }
 
-                if (hooked == 0)
+                if (group.Count == 0)
                 {
                     clearMethod?.Invoke(null, null);
+                    group.Rollback("InnoVault.RenderHandle", "InnoVault", "no RenderHandle hooks attached", Mod);
                     return false;
                 }
 
@@ -176,6 +238,7 @@ namespace UltraOptimizer.Systems
                 if (resetMethod != null)
                     _resetRenderBridge = (Action)Delegate.CreateDelegate(typeof(Action), resetMethod);
 
+                group.Commit("InnoVault.RenderHandle", "InnoVault", _ownedHooks, modeLabel);
                 return true;
             }
             catch (Exception ex)
@@ -184,6 +247,7 @@ namespace UltraOptimizer.Systems
                 try { _clearRenderBridge?.Invoke(); } catch { }
                 _clearRenderBridge = null;
                 _resetRenderBridge = null;
+                group.Rollback("InnoVault.RenderHandle", "InnoVault", ex.Message, Mod);
                 return false;
             }
         }
@@ -494,6 +558,12 @@ namespace UltraOptimizer.Systems
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+
             try { _clearRenderBridge?.Invoke(); } catch { }
             try { _clearPrtSpawnBridge?.Invoke(); } catch { }
             _clearRenderBridge = null;
@@ -536,6 +606,8 @@ namespace UltraOptimizer.Systems
         // Per-stage filtered RenderHandle caches
         private static readonly Dictionary<string, MethodInfo> StageMethodMap = new(StringComparer.Ordinal);
         private static readonly Dictionary<string, THandle[]> StageHandleCache = new(StringComparer.Ordinal);
+        private static readonly Dictionary<string, List<THandle>> StageListWithActor = new(StringComparer.Ordinal);
+        private static readonly Dictionary<string, List<THandle>> StageListWithoutActor = new(StringComparer.Ordinal);
         private static readonly HashSet<string> UnknownStages = new(StringComparer.Ordinal);
 
         private static List<THandle> _cachedListRef;
@@ -646,9 +718,11 @@ namespace UltraOptimizer.Systems
                 if (_actorRenderType != null && getActorCount != null && getActorCount.ReturnType == typeof(int))
                     _getActiveActorCount = (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), getActorCount);
 
-                // Populate verified stage -> virtual method mapping (v1.9.101 + dynamic discovery for v1.9.106+)
+                // Populate verified stage -> virtual method mapping (v1.9.101 + dynamic discovery for v1.9.106+/v1.9.107)
                 StageMethodMap.Clear();
                 StageHandleCache.Clear();
+                StageListWithActor.Clear();
+                StageListWithoutActor.Clear();
                 UnknownStages.Clear();
 
                 Type[] stdSig = { typeof(SpriteBatch), typeof(GraphicsDevice), typeof(RenderTarget2D) };
@@ -701,6 +775,8 @@ namespace UltraOptimizer.Systems
             _lastActorCheckTick = uint.MaxValue;
             _cachedSkipActorRender = false;
             StageHandleCache.Clear();
+            StageListWithActor.Clear();
+            StageListWithoutActor.Clear();
             _endCaptureHandles = Array.Empty<THandle>();
             _postEndCaptureHandles = Array.Empty<THandle>();
             _endCaptureContextHandles = Array.Empty<THandle>();
@@ -755,6 +831,8 @@ namespace UltraOptimizer.Systems
             _cachedListCount = count;
             _actorRenderInstance = null;
             StageHandleCache.Clear();
+            StageListWithActor.Clear();
+            StageListWithoutActor.Clear();
 
             const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             Type[] stdSig = { typeof(SpriteBatch), typeof(GraphicsDevice), typeof(RenderTarget2D) };
@@ -934,6 +1012,79 @@ namespace UltraOptimizer.Systems
 
             if (fallbackToOrig)
                 orig(stage, drawAction);
+        }
+
+        public static bool TryResolveStageListForV2(string stage, List<THandle> instances, out List<THandle> filtered)
+        {
+            filtered = instances;
+            if (_faulted || !OptimizerCache.ConfigLoaded || _getInstances == null ||
+                string.IsNullOrEmpty(stage) || instances == null || instances.Count == 0)
+            {
+                return false;
+            }
+
+            List<THandle> liveInstances = _getInstances();
+            if (!ReferenceEquals(instances, liveInstances))
+                return false;
+
+            try
+            {
+                EnsureCacheValid(instances);
+
+                if (!StageListWithActor.TryGetValue(stage, out List<THandle> withActor))
+                {
+                    if (!TryGetFilteredHandlesForStage(stage, instances, out THandle[] handles))
+                        return false;
+
+                    withActor = new List<THandle>(handles.Length);
+                    List<THandle> withoutActor = new List<THandle>(handles.Length);
+                    THandle actorInst = _actorRenderInstance;
+                    for (int i = 0; i < handles.Length; i++)
+                    {
+                        THandle h = handles[i];
+                        withActor.Add(h);
+                        if (actorInst == null || !ReferenceEquals(h, actorInst))
+                            withoutActor.Add(h);
+                    }
+
+                    StageListWithActor[stage] = withActor;
+                    StageListWithoutActor[stage] = withoutActor;
+                }
+
+                if (withActor.Count == 0)
+                {
+                    filtered = withActor;
+                    return true;
+                }
+
+                if (_actorRenderInstance != null && _getActiveActorCount != null &&
+                    StageListWithoutActor.TryGetValue(stage, out List<THandle> noActor) &&
+                    noActor.Count != withActor.Count)
+                {
+                    uint tick = Main.GameUpdateCount;
+                    if (tick != _lastActorCheckTick)
+                    {
+                        _lastActorCheckTick = tick;
+                        _cachedSkipActorRender = _getActiveActorCount() == 0;
+                    }
+                    if (_cachedSkipActorRender)
+                    {
+                        filtered = noActor;
+                        return true;
+                    }
+                }
+
+                filtered = withActor;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _faulted = true;
+                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
+                    $"InnoVaultRenderHandleBridge.TryResolveStageListForV2 faulted: {ex.Message}");
+                filtered = instances;
+                return false;
+            }
         }
 
         public static void OnFilterManagerEndCapture(
@@ -1528,6 +1679,30 @@ namespace UltraOptimizer.Systems
                 }
                 catch { }
             }
+        }
+    }
+
+    internal static class InnoVaultDrawBatchV2Bridge<THandle, TPass> where THandle : class
+    {
+        public static void OnDrawBatchV2(
+            Action<string, bool, TPass, List<THandle>, bool, Action<THandle>> orig,
+            string stage,
+            bool activeOnExit,
+            TPass pass,
+            List<THandle> instances,
+            bool verifySpriteBatch,
+            Action<THandle> drawAction)
+        {
+            if (InnoVaultRenderHandleBridge<THandle>.TryResolveStageListForV2(stage, instances, out List<THandle> filtered))
+            {
+                if (filtered.Count == 0)
+                    return;
+
+                orig(stage, activeOnExit, pass, filtered, verifySpriteBatch, drawAction);
+                return;
+            }
+
+            orig(stage, activeOnExit, pass, instances, verifySpriteBatch, drawAction);
         }
     }
 }

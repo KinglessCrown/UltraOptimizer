@@ -100,6 +100,9 @@ namespace UltraOptimizer
         public static bool IsMobileLauncher;
         public static bool PreferInterpretedExpressions => !RuntimeFeature.IsDynamicCodeCompiled;
         public static bool IsLauncherUncapped;
+        public static int LauncherFrameRateCap = 60;
+        public static bool IsSub60LauncherCap => IsMobileLauncher && LauncherFrameRateCap >= 30 && LauncherFrameRateCap < 60;
+        public static bool ShouldYieldMobilePerfFrameSkip => IsMobileLauncher && AutoYieldToOtherOptimizers && (HasMobilePerfSuite || LauncherFrameRateCap != 60);
         public static bool IsDynamicResScaleEnabled;
         public static bool IsDecoupledWorldScaleEnabled;
         public static int LauncherRenderResolutionPercent = 100;
@@ -1343,11 +1346,23 @@ namespace UltraOptimizer
             IsMobileLauncher = isAndroid || isIOS || hasMobileLauncherAsm;
             try
             {
+                string mobilePatchesEnv = Environment.GetEnvironmentVariable("TML_MOBILE_PATCHES") ?? string.Empty;
                 string capEnv = Environment.GetEnvironmentVariable("TML_GAME_FRAME_RATE_CAP");
-                IsLauncherUncapped = IsMobileLauncher &&
-                    !string.IsNullOrWhiteSpace(capEnv) &&
-                    int.TryParse(capEnv.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedCap) &&
-                    (parsedCap == 0 || parsedCap > 60);
+                int resolvedCap = 60;
+                if (IsMobileLauncher)
+                {
+                    if (!string.IsNullOrWhiteSpace(capEnv) &&
+                        int.TryParse(capEnv.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedCap))
+                    {
+                        resolvedCap = parsedCap <= 0 ? 0 : Math.Clamp(parsedCap, 30, 240);
+                    }
+                    else if (mobilePatchesEnv.Contains("mobile-framerate", StringComparison.OrdinalIgnoreCase))
+                    {
+                        resolvedCap = 120;
+                    }
+                }
+                LauncherFrameRateCap = resolvedCap;
+                IsLauncherUncapped = IsMobileLauncher && (resolvedCap == 0 || resolvedCap > 60);
 
                 IsDynamicResScaleEnabled = IsMobileLauncher &&
                     string.Equals(Environment.GetEnvironmentVariable("TML_DYNAMIC_RES_SCALE"), "1", StringComparison.Ordinal);
@@ -2793,6 +2808,7 @@ namespace UltraOptimizer
             IsIOS = false;
             IsMobileLauncher = false;
             IsLauncherUncapped = false;
+            LauncherFrameRateCap = 60;
             IsDynamicResScaleEnabled = false;
             IsDecoupledWorldScaleEnabled = false;
             LauncherRenderResolutionPercent = 100;

@@ -1,7 +1,21 @@
-UltraOptimizer v5.1.1.0 - Fail-Safe Patch Health & Deep Lossless Mod Fixes
+UltraOptimizer v5.1.1.1 - Latest Mod & tML Pocket Launcher v0.2.2.1 Compatibility Update
 Client-side FPS, frame-pacing, and boss optimizer for Android, iOS, and PC.
 
 Features:
+- Latest Mod & tML Pocket Launcher Compatibility Update (v5.1.1.1):
+  - tML Pocket Launcher v0.2.2.1 (PR #34) Custom FPS Cap & RTSS Pacer Support:
+    parses arbitrary TML_GAME_FRAME_RATE_CAP values (30-240 or 0=Unlimited),
+    anchors Adaptive FPS ceiling cleanly to sub-60 battery/heat caps (30-59 FPS)
+    so capped gameplay never falsely triggers Stress Mode, and yields FrameSkip
+    automatically to the launcher's native RTSS FrameRate.Patcher.
+  - CalamityHunt v1.2.4+ Full Compatibility: added DefaultParticleRenderer
+    (deferredParticles + immediateParticles) empty Update/Draw skip + pool-safe
+    RestInPool() spawn capping and updated CosmosMetaball/ShakerSludgeMetaball
+    to bind the new static Particles property (keeping v1.1.x fallback intact).
+  - InnoVault v1.9.106+ / v1.9.107 Full Compatibility: added zero-alloc stage
+    pre-filtering for the new 6-arg RenderHandleLoader.DrawBatch (PlayerDrawPass)
+    pipeline while skipping empty stages before GetRenderTargets() and skipping
+    ActorRender when 0 Actors are active (keeping v1.9.101 fallback intact).
 - Fail-Safe Patch Health & Deep Lossless Mod Fixes (v5.1.1.0):
   - Centralized Patch Health Registry & Atomic Rollback (/uo patches): tracks
     every registered patch as Active, Yielded, AutoDisabled (update-safe), or

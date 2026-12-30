@@ -151,6 +151,9 @@ namespace UltraOptimizer.Systems
             hooked += SetupAcropolisDrawSkip(ceAsm);
             bool cfgBound = BindClientConfig(ceAsm);
 
+            if (hooked > 0)
+                PatchHealthRegistry.RecordActive("CalamityEntropy.Pipeline", "CalamityEntropy", hooked);
+
             if (hooked > 0 || cfgBound)
             {
                 _active = true;

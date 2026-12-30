@@ -604,10 +604,11 @@ namespace UltraOptimizer.Systems
                 return;
             }
 
-            if (OptimizerCache.AutoYieldToOtherOptimizers &&
-                OptimizerCache.HasHighFpsSupport &&
-                OptimizerCache.IsHighFpsMotionSmoothingActive() &&
-                mode != FrameSkipOverrideMode.Off)
+            if (OptimizerCache.ShouldYieldMobilePerfFrameSkip ||
+                (OptimizerCache.AutoYieldToOtherOptimizers &&
+                 OptimizerCache.HasHighFpsSupport &&
+                 OptimizerCache.IsHighFpsMotionSmoothingActive() &&
+                 mode != FrameSkipOverrideMode.Off))
             {
                 _lastObservedFrameSkip = Main.FrameSkipMode;
                 return;
@@ -643,7 +644,7 @@ namespace UltraOptimizer.Systems
             {
                 _fpsWindowStart = Stopwatch.GetTimestamp();
                 _fpsFrameCount = 0;
-                OptimizerCache.MeasuredFps = 60f;
+                OptimizerCache.MeasuredFps = OptimizerCache.IsSub60LauncherCap ? OptimizerCache.LauncherFrameRateCap : 60f;
                 return;
             }
 
@@ -724,13 +725,27 @@ namespace UltraOptimizer.Systems
             // Only treat the session as uncapped once FPS > 68 has actually been observed;
             // HighFPSSupport on a 60 Hz display still caps at 60 FPS and must use the 60 Hz ceiling.
             bool uncapped = OptimizerCache.ObservedUncappedFps;
+            bool sub60Cap = !uncapped && OptimizerCache.IsSub60LauncherCap;
 
-            // Keep safe headroom below a 60 FPS cap so steady 58-60 FPS always reaches Level 0 (Full Quality)
-            float targetFloor = uncapped ? configuredThreshold : Math.Min(configuredThreshold, 51f);
-            float ceiling = uncapped
-                ? Math.Max(targetFloor + 20f, Math.Min(_observedPeakFps - 3f, targetFloor + 40f))
-                : 57.5f;
-            float span = Math.Max(6f, ceiling - targetFloor);
+            float targetFloor;
+            float ceiling;
+            if (sub60Cap)
+            {
+                // User selected a sub-60 FPS cap (30-59 FPS) in tML Pocket Launcher v0.2.2.1+:
+                // anchor adaptive ceiling just below their chosen cap so steady capped FPS stays Level 0.
+                int cap = OptimizerCache.LauncherFrameRateCap;
+                ceiling = Math.Max(22f, cap - 2f);
+                targetFloor = Math.Min(configuredThreshold, Math.Max(18f, cap - 7f));
+            }
+            else
+            {
+                // Keep safe headroom below a 60 FPS cap so steady 58-60 FPS always reaches Level 0 (Full Quality)
+                targetFloor = uncapped ? configuredThreshold : Math.Min(configuredThreshold, 51f);
+                ceiling = uncapped
+                    ? Math.Max(targetFloor + 20f, Math.Min(_observedPeakFps - 3f, targetFloor + 40f))
+                    : 57.5f;
+            }
+            float span = Math.Max(sub60Cap ? 4f : 6f, ceiling - targetFloor);
 
             // Upper FPS boundary of each stress level (below threshold[k] => at least level k)
             float t4 = targetFloor;                 // <= t4 -> Level 4 (Lowest)
@@ -852,7 +867,8 @@ namespace UltraOptimizer.Systems
                 (OptimizerCache.AutoYieldToOtherOptimizers &&
                  OptimizerCache.HasHighFpsSupport &&
                  OptimizerCache.IsHighFpsMotionSmoothingActive()) ||
-                OptimizerCache.IsLauncherUncapped;
+                OptimizerCache.IsLauncherUncapped ||
+                OptimizerCache.ShouldYieldMobilePerfFrameSkip;
 
             if (!OptimizerCache.ShouldApplyFrameSkipAntiSpiral ||
                 OptimizerCache.FrameSkipOverride == FrameSkipOverrideMode.On ||

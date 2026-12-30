@@ -14,6 +14,13 @@ UltraOptimizer is engineered to keep heavy modded Terraria playable and stable o
 [*][b]Clean Multi-Page Mod Config:[/b] Quick Setup main page + 3 organized, color-coded sub-pages (46 settings, 4 reload-required switches) so 95% of players can tune everything in seconds.
 [/list]
 
+[h2]Changelog - v5.1.1.1 (Latest Mod &amp; tML Pocket Launcher v0.2.2.1 Compatibility)[/h2]
+[list]
+[*][b]tML Pocket Launcher v0.2.2.1 (PR #34) Custom FPS Cap &amp; RTSS Pacer Support:[/b] Parses arbitrary [code]TML_GAME_FRAME_RATE_CAP[/code] caps ([code]30-240[/code] or [code]0[/code] unlimited). When playing with an intentional sub-60 FPS battery/heat cap ([code]30-59 FPS[/code]), the Adaptive FPS engine now anchors its ceiling just below your chosen cap instead of falsely triggering Stress Mode, and [code]FrameSkipOverride[/code] / [code]FrameSkipAntiSpiral[/code] auto-yield to the launcher's native RTSS [code]clock_nanosleep[/code] pacer.
+[*][b]CalamityHunt v1.2.4+ Full Compatibility ([code]CatalystAndHuntOptimizerSystem[/code]):[/b] Added full support for CalamityHunt v1.2.4's rewritten [code]DefaultParticleRenderer[/code] ([code]deferredParticles[/code] + [code]immediateParticles[/code]) empty [code]Update[/code]/[code]Draw[/code] skipping and pool-safe [code]IPooledParticle.RestInPool()[/code] spawn capping, plus updated [code]CosmosMetaball[/code] and [code]ShakerSludgeMetaball[/code] idle skips to bind the new static [code]Particles[/code] property (while preserving the v1.1.x fallback).
+[*][b]InnoVault v1.9.106+ / v1.9.107 Full Compatibility ([code]InnoVaultOptimizerSystem[/code]):[/b] Added zero-alloc stage pre-filtering for InnoVault's new 6-arg [code]RenderHandleLoader.DrawBatch[/code] ([code]PlayerDrawPass[/code]) pipeline — skipping empty stages before [code]GetRenderTargets()[/code] and skipping [code]ActorRender[/code] when 0 Actors are active while preserving all upstream pass filtering and error recovery (plus full [code]/uo patches[/code] health tracking across InnoVault, CalamityHunt, CatalystMod, and CalamityEntropy).
+[/list]
+
 [h2]Changelog - v5.1.1.0 (Fail-Safe Patch Health &amp; Deep Lossless Mod Fixes)[/h2]
 [list]
 [*][b]Centralized Fail-Safe Patch Health &amp; Atomic Rollback ([code]/uo patches[/code]):[/b] Every tracked mod patch now reports live status ([code]Active[/code], [code]Yielded[/code], [code]AutoDisabled (UpdateSafe)[/code], or [code]Tripped[/code]). Multi-hook patches install through an [code]AtomicPatchGroup[/code] that immediately disposes any partial hooks if a target mod updates and changes a method signature or IL pattern.
