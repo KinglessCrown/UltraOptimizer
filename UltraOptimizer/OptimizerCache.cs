@@ -142,6 +142,13 @@ namespace UltraOptimizer
         public static bool IsFillRateSensitiveGpu;
         public static bool IsHighDrawCallOverheadRenderer;
         public static bool IsWeakCpu;
+        public static int DetectedCpuMaxMhz;
+        public static bool DetectedHasBigCores;
+        public static float DetectedPhysicalRamGiB;
+        public static int DetectedTotalModCount;
+        public static int DetectedHeavyModCount;
+        public static bool IsHeavyModpack => DetectedHeavyModCount >= 2 || DetectedTotalModCount >= 25;
+        private static bool _postGraphicsHardwareRefreshed;
 
         // Detected companion / redundant / incompatible optimizer mods
         public static bool HasPerformanceFixes;
@@ -1178,75 +1185,6 @@ namespace UltraOptimizer
         private static float _lastBoundZoomY;
         private static int _lastBoundPadKey;
 
-        private static readonly string[] AndroidFlagshipTokens =
-        {
-            // Qualcomm Flagship GPUs (works across OpenGL, ANGLE, Vulkan, Turnip, DXVK)
-            "Adreno 840", "Adreno (TM) 840", "Adreno840",
-            "Adreno 830", "Adreno (TM) 830", "Adreno830",
-            "Adreno 825", "Adreno (TM) 825", "Adreno825",
-            "Adreno 750", "Adreno (TM) 750", "Adreno750",
-            "Adreno 740", "Adreno (TM) 740", "Adreno740",
-            "Adreno 735", "Adreno (TM) 735", "Adreno735",
-            "Adreno 730", "Adreno (TM) 730", "Adreno730",
-            // ARM / MediaTek / Samsung Flagship GPUs
-            "Immortalis",
-            "Mali-G925", "Mali-G720", "Mali-G715",
-            "Xclipse 950", "Xclipse 940", "Xclipse 920",
-            // Flagship SoC codes (renderer-independent)
-            "SM8750", "SM8650", "SM8635", "SM8550", "SM8475", "SM8450",
-            "MT6991", "MT6989", "MT6985", "MT6983",
-            "Exynos 2500", "Exynos 2400", "Exynos 2200"
-        };
-
-        // Entry-level / budget mobile GPUs & SoCs weaker than mid-range Mali-G68 MC4 / Adreno 810
-        private static readonly string[] AndroidUltraLowTokens =
-        {
-            "Mali-G52", "Mali-G57", "Mali-G51", "Mali-G31",
-            "Mali-G71", "Mali-G72", "Mali-T8", "Mali-T7",
-            "Adreno 610", "Adreno (TM) 610", "Adreno610",
-            "Adreno 612", "Adreno (TM) 612", "Adreno612",
-            "Adreno 613", "Adreno (TM) 613", "Adreno613",
-            "Adreno 615", "Adreno (TM) 615", "Adreno615",
-            "Adreno 616", "Adreno (TM) 616", "Adreno616",
-            "Adreno 618", "Adreno (TM) 618", "Adreno618",
-            "Adreno 619", "Adreno (TM) 619", "Adreno619",
-            "Adreno 620", "Adreno (TM) 620", "Adreno620",
-            "Adreno 50", "Adreno (TM) 50",
-            "Adreno 51", "Adreno (TM) 51",
-            "Adreno 53", "Adreno (TM) 53",
-            "Adreno 54", "Adreno (TM) 54",
-            "PowerVR", "IMG B",
-            "Unisoc", "UMS9230", "UMS512", "SC9863", "Tiger T6",
-            "MT6761", "MT6762", "MT6765", "MT6768", "MT6769", "MT6781", "MT6785", "MT6789",
-            "MT6833", "MT6835", "MT6853", "Helio G", "Helio P", "Helio A",
-            "kirin810", "kirin710", "kirin659", "kirin970", "hi6250",
-            "Exynos 850", "Exynos 9611", "Exynos 1280", "Exynos 1330", "s5e3830", "s5e8825",
-            "SM6375", "SM6225", "SM6115", "SM4450", "SM4375", "SM4350", "SM4250", "SDM4", "SDM6"
-        };
-
-        // Mid-range / upper-mid mobile GPUs & SoCs (maps to Mobile tier with accurate hardware label)
-        private static readonly (string Token, string Label)[] AndroidMidMobileTokens =
-        {
-            ("Adreno810", "Adreno 810"),
-            ("Adreno 810", "Adreno 810"),
-            ("Adreno (TM) 810", "Adreno 810"),
-            ("SM6650", "SM6650 / Adreno 810"),
-            ("Adreno725", "Adreno 725"),
-            ("Adreno 725", "Adreno 725"),
-            ("Adreno720", "Adreno 720"),
-            ("Adreno 720", "Adreno 720"),
-            ("Adreno710", "Adreno 710"),
-            ("Adreno 710", "Adreno 710"),
-            ("Adreno644", "Adreno 644"),
-            ("Adreno 644", "Adreno 644"),
-            ("Adreno642", "Adreno 642"),
-            ("Adreno 642", "Adreno 642"),
-            ("Mali-G615", "Mali-G615"),
-            ("Mali-G610", "Mali-G610"),
-            ("Mali-G68", "Mali-G68"),
-            ("Xclipse 530", "Xclipse 530")
-        };
-
         // Incompatible optimizer mods whose hooks clash with UltraOptimizer / mobile frame pacing
         private static readonly (string InternalName, string DisplayLabel)[] IncompatibleOptimizerCatalog =
         {
@@ -1287,8 +1225,12 @@ namespace UltraOptimizer
             if (HasProjectilesBeGone) redundant.Add("ProjectilesBeGone");
             DetectedRedundantMods = redundant.Count > 0 ? redundant.ToArray() : Array.Empty<string>();
 
+            HardwareAutoDetector.CountModpackWeight(out DetectedTotalModCount, out DetectedHeavyModCount);
+
             if (!PlatformDetected)
                 DetectPlatformAndHardware();
+            else
+                RefreshHardwareDetectionIfNeeded();
         }
 
         public static void DetectPlatformAndHardware()
@@ -1426,351 +1368,50 @@ namespace UltraOptimizer
             if (HasMobilePerfSuite)
                 TryLoadMobilePerfConfig(mobilePatchesAsm);
 
-            if (!IsMobileLauncher)
-            {
-                AutoDetectedTier = DeviceProfileMode.FlagshipOrPC;
-                DetectedHardwareSummary = "Desktop PC";
-                DetectedGpuFamily = GpuFamilyKind.DesktopGpu;
-                DetectedCpuTier = Environment.ProcessorCount <= 4 ? CpuTierKind.Mid : CpuTierKind.High;
-                DetectedRendererBackend = DetectRendererBackend(string.Empty, isMobile: false, isIos: false);
-                IsFillRateSensitiveGpu = false;
-                IsHighDrawCallOverheadRenderer = false;
-                IsWeakCpu = Environment.ProcessorCount <= 2;
-                PlatformDetected = true;
-                return;
-            }
-
-            if (IsIOS)
-            {
-                long availBytes = 0L;
-                try { availBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes; } catch { }
-                double gib = availBytes / (1024.0 * 1024.0 * 1024.0);
-
-                DetectedGpuFamily = GpuFamilyKind.Apple;
-                DetectedRendererBackend = RendererBackendKind.Metal;
-                IsHighDrawCallOverheadRenderer = false;
-
-                if (availBytes > 0 && gib < 3.2)
-                {
-                    AutoDetectedTier = DeviceProfileMode.UltraLow;
-                    DetectedCpuTier = CpuTierKind.Low;
-                    IsFillRateSensitiveGpu = true;
-                    IsWeakCpu = true;
-                    DetectedHardwareSummary = $"iOS Low-RAM ({gib:0.0} GiB)";
-                }
-                else if (availBytes > 0 && gib >= 7.5)
-                {
-                    AutoDetectedTier = DeviceProfileMode.FlagshipOrPC;
-                    DetectedCpuTier = CpuTierKind.High;
-                    IsFillRateSensitiveGpu = false;
-                    IsWeakCpu = false;
-                    DetectedHardwareSummary = $"iOS Flagship Metal ({gib:0.0} GiB)";
-                }
-                else
-                {
-                    // Covers 4-6 GB iPhones (including A15) safely against iOS Jetsam OOM limits
-                    AutoDetectedTier = DeviceProfileMode.Mobile;
-                    DetectedCpuTier = CpuTierKind.Mid;
-                    IsFillRateSensitiveGpu = false;
-                    IsWeakCpu = false;
-                    DetectedHardwareSummary = availBytes > 0 ? $"iOS Metal ({gib:0.0} GiB)" : "iOS Metal";
-                }
-
-                PlatformDetected = true;
-                return;
-            }
-
-            // Collect renderer-agnostic hardware clues on Android (OpenGL, ANGLE, Vulkan, Turnip, DXVK, GL4ES)
-            long realPhysicalBytes = TryReadProcMemInfoTotalBytes();
-            string hwCorpus = CollectAndroidHardwareCorpus();
-
-            DeviceProfileMode detectedTier = DeviceProfileMode.Mobile;
-            string reason = realPhysicalBytes > 0
-                ? $"Android Mobile ({realPhysicalBytes / (1024.0 * 1024.0 * 1024.0):0.0} GiB)"
-                : "Android Mobile";
-
-            bool matched = false;
-
-            if (!string.IsNullOrEmpty(hwCorpus))
-            {
-                for (int i = 0; i < AndroidFlagshipTokens.Length; i++)
-                {
-                    if (hwCorpus.Contains(AndroidFlagshipTokens[i], StringComparison.OrdinalIgnoreCase))
-                    {
-                        detectedTier = DeviceProfileMode.FlagshipOrPC;
-                        reason = $"Android Flagship ({AndroidFlagshipTokens[i]})";
-                        matched = true;
-                        break;
-                    }
-                }
-
-                if (!matched)
-                {
-                    for (int i = 0; i < AndroidUltraLowTokens.Length; i++)
-                    {
-                        if (hwCorpus.Contains(AndroidUltraLowTokens[i], StringComparison.OrdinalIgnoreCase))
-                        {
-                            detectedTier = DeviceProfileMode.UltraLow;
-                            reason = $"Android Entry ({AndroidUltraLowTokens[i]})";
-                            matched = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!matched)
-                {
-                    for (int i = 0; i < AndroidMidMobileTokens.Length; i++)
-                    {
-                        if (hwCorpus.Contains(AndroidMidMobileTokens[i].Token, StringComparison.OrdinalIgnoreCase))
-                        {
-                            detectedTier = DeviceProfileMode.Mobile;
-                            reason = $"Android Mobile ({AndroidMidMobileTokens[i].Label})";
-                            matched = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            // Consult tML Pocket Launcher's EGL/SoC/ABI tier recommendation (TML_PERF_RECOMMENDED_TIER)
-            // when available: catches 32-bit/4-core devices and masked ANGLE/DXVK GPUs accurately.
-            string launcherRecTier = string.Empty;
-            try
-            {
-                launcherRecTier = (Environment.GetEnvironmentVariable("TML_PERF_RECOMMENDED_TIER") ?? string.Empty).Trim().ToLowerInvariant();
-            }
-            catch { }
-
-            if (!matched && !string.IsNullOrEmpty(launcherRecTier))
-            {
-                if (launcherRecTier == "low")
-                {
-                    detectedTier = DeviceProfileMode.UltraLow;
-                    reason = "Android Entry (Launcher: low)";
-                    matched = true;
-                }
-                else if (launcherRecTier == "flagship")
-                {
-                    detectedTier = DeviceProfileMode.FlagshipOrPC;
-                    reason = "Android Flagship (Launcher: flagship)";
-                    matched = true;
-                }
-                else if (launcherRecTier == "high")
-                {
-                    detectedTier = DeviceProfileMode.Mobile;
-                    reason = "Android Mobile (Launcher: high)";
-                    matched = true;
-                }
-                else if (launcherRecTier == "mid")
-                {
-                    // Protect 4-6 GB devices whose masked GPU defaulted to launcher 'mid'
-                    double gibCheck = realPhysicalBytes > 0 ? realPhysicalBytes / (1024.0 * 1024.0 * 1024.0) : 0.0;
-                    if (gibCheck > 0.0 && gibCheck < 5.8)
-                    {
-                        detectedTier = DeviceProfileMode.UltraLow;
-                        reason = $"Android Low-RAM ({gibCheck:0.0} GiB)";
-                    }
-                    else
-                    {
-                        detectedTier = DeviceProfileMode.Mobile;
-                        reason = "Android Mobile (Launcher: mid)";
-                    }
-                    matched = true;
-                }
-            }
-            else if (matched && detectedTier == DeviceProfileMode.Mobile && launcherRecTier == "low")
-            {
-                // Launcher's native EGL/ABI/RAM probe flagged low-end (e.g., 32-bit or <=4 cores)
-                detectedTier = DeviceProfileMode.UltraLow;
-                reason = $"{reason} [Launcher: low]";
-            }
-
-            // Fallback strictly on REAL physical RAM from /proc/meminfo (never .NET's 4 GB heap cap!)
-            if (!matched && realPhysicalBytes > 0)
-            {
-                double gib = realPhysicalBytes / (1024.0 * 1024.0 * 1024.0);
-                if (gib >= 13.5 && Environment.ProcessorCount >= 8)
-                {
-                    detectedTier = DeviceProfileMode.FlagshipOrPC;
-                    reason = $"Android Flagship RAM ({gib:0.0} GiB)";
-                }
-                else if (gib < 5.8)
-                {
-                    detectedTier = DeviceProfileMode.UltraLow;
-                    reason = $"Android Low-RAM ({gib:0.0} GiB)";
-                }
-            }
-
-            ClassifyAndroidGpuCpuAndRenderer(hwCorpus, realPhysicalBytes, launcherRecTier, ref detectedTier, ref reason);
-
-            AutoDetectedTier = detectedTier;
-            DetectedHardwareSummary = reason;
+            ApplyHardwareDetection();
             PlatformDetected = true;
+            if (Main.graphics?.GraphicsDevice != null)
+                _postGraphicsHardwareRefreshed = true;
         }
 
-        private static RendererBackendKind DetectRendererBackend(string hwCorpus, bool isMobile, bool isIos)
+        public static void RefreshHardwareDetectionIfNeeded()
         {
-            if (isIos)
-                return RendererBackendKind.Metal;
+            if (!PlatformDetected || _postGraphicsHardwareRefreshed || Main.graphics?.GraphicsDevice == null)
+                return;
 
-            string driverEnv = string.Empty;
-            string gles3Env = string.Empty;
-            string mojoProfileEnv = string.Empty;
-            try
-            {
-                driverEnv = (Environment.GetEnvironmentVariable("FNA3D_FORCE_DRIVER")
-                    ?? Environment.GetEnvironmentVariable("TML_FNA3D_DRIVER")
-                    ?? Environment.GetEnvironmentVariable("TML_RENDERER")
-                    ?? string.Empty).Trim();
-                gles3Env = (Environment.GetEnvironmentVariable("FNA3D_OPENGL_FORCE_ES3") ?? string.Empty).Trim();
-                mojoProfileEnv = (Environment.GetEnvironmentVariable("FNA3D_MOJOSHADER_PROFILE") ?? string.Empty).Trim();
-            }
-            catch { }
+            _postGraphicsHardwareRefreshed = true;
 
-            string probe = $"{driverEnv} | {mojoProfileEnv} | {hwCorpus ?? string.Empty}";
-            if (gles3Env == "1" || gles3Env.Equals("true", StringComparison.OrdinalIgnoreCase))
-                probe = $"GLES | {probe}";
-            if (probe.Contains("SwiftShader", StringComparison.OrdinalIgnoreCase) ||
-                probe.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase) ||
-                probe.Contains("lavapipe", StringComparison.OrdinalIgnoreCase))
-            {
-                return RendererBackendKind.Software;
-            }
+            bool needsReprobe =
+                DetectedGpuFamily == GpuFamilyKind.Unknown ||
+                DetectedRendererBackend == RendererBackendKind.Unknown ||
+                DetectedHardwareSummary == "Unknown" ||
+                DetectedHardwareSummary.StartsWith("Desktop PC", StringComparison.Ordinal) ||
+                DetectedHardwareSummary.StartsWith("Android Mobile", StringComparison.Ordinal);
 
-            if (probe.Contains("ANGLE", StringComparison.OrdinalIgnoreCase))
-                return RendererBackendKind.ANGLE;
-            if (probe.Contains("Vulkan", StringComparison.OrdinalIgnoreCase) ||
-                probe.Contains("Turnip", StringComparison.OrdinalIgnoreCase) ||
-                probe.Contains("MoltenVK", StringComparison.OrdinalIgnoreCase))
-            {
-                return RendererBackendKind.Vulkan;
-            }
-            if (probe.Contains("Metal", StringComparison.OrdinalIgnoreCase))
-                return RendererBackendKind.Metal;
-            if (probe.Contains("D3D11", StringComparison.OrdinalIgnoreCase) ||
-                probe.Contains("Direct3D", StringComparison.OrdinalIgnoreCase) ||
-                probe.Contains("DXVK", StringComparison.OrdinalIgnoreCase))
-            {
-                return RendererBackendKind.Direct3D;
-            }
-            if (probe.Contains("GLES", StringComparison.OrdinalIgnoreCase) ||
-                probe.Contains("OpenGL ES", StringComparison.OrdinalIgnoreCase) ||
-                probe.Contains("GL4ES", StringComparison.OrdinalIgnoreCase))
-            {
-                return RendererBackendKind.GLES;
-            }
-            if (probe.Contains("OpenGL", StringComparison.OrdinalIgnoreCase))
-                return isMobile ? RendererBackendKind.GLES : RendererBackendKind.OpenGL;
+            if (!needsReprobe)
+                return;
 
-            return RendererBackendKind.Unknown;
+            ApplyHardwareDetection();
+            RefreshHotCullFlags();
         }
 
-        private static void ClassifyAndroidGpuCpuAndRenderer(
-            string hwCorpus,
-            long realPhysicalBytes,
-            string launcherRecTier,
-            ref DeviceProfileMode detectedTier,
-            ref string reason)
+        private static void ApplyHardwareDetection()
         {
-            string corpus = hwCorpus ?? string.Empty;
+            HardwareAutoDetector.DetectionResult det = !IsMobileLauncher
+                ? HardwareAutoDetector.DetectDesktopPC()
+                : (IsIOS ? HardwareAutoDetector.DetectIOS() : HardwareAutoDetector.DetectAndroid());
 
-            // 1. GPU family classification
-            GpuFamilyKind gpu = GpuFamilyKind.Unknown;
-            if (corpus.Contains("SwiftShader", StringComparison.OrdinalIgnoreCase) ||
-                corpus.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase) ||
-                corpus.Contains("lavapipe", StringComparison.OrdinalIgnoreCase))
-            {
-                gpu = GpuFamilyKind.Software;
-                detectedTier = DeviceProfileMode.UltraLow;
-                reason = "Android Software Renderer";
-            }
-            else if (corpus.Contains("PowerVR", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("IMG ", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("BXM-", StringComparison.OrdinalIgnoreCase))
-            {
-                gpu = GpuFamilyKind.PowerVR;
-            }
-            else if (corpus.Contains("Mali", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("Immortalis", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("MT6", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("Dimensity", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("Helio", StringComparison.OrdinalIgnoreCase))
-            {
-                gpu = GpuFamilyKind.Mali;
-            }
-            else if (corpus.Contains("Adreno", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("Turnip", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("Qualcomm", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("SM8", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("SM7", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("SM6", StringComparison.OrdinalIgnoreCase))
-            {
-                gpu = GpuFamilyKind.Adreno;
-            }
-
-            // 2. Renderer backend classification
-            RendererBackendKind renderer = DetectRendererBackend(corpus, isMobile: true, isIos: false);
-            if (renderer == RendererBackendKind.Software)
-            {
-                gpu = GpuFamilyKind.Software;
-                detectedTier = DeviceProfileMode.UltraLow;
-            }
-
-            // 3. CPU tier classification (cores, ABI, RAM, entry SoC tokens, launcher recommendation)
-            int cores = Environment.ProcessorCount;
-            double gib = realPhysicalBytes > 0 ? realPhysicalBytes / (1024.0 * 1024.0 * 1024.0) : 0.0;
-            bool hasBigCores = corpus.Contains("Cortex-A7", StringComparison.OrdinalIgnoreCase) ||
-                               corpus.Contains("Cortex-X", StringComparison.OrdinalIgnoreCase) ||
-                               corpus.Contains("Oryon", StringComparison.OrdinalIgnoreCase);
-            bool isLittleOnlyCortex = !hasBigCores &&
-                                      detectedTier != DeviceProfileMode.FlagshipOrPC &&
-                                      (corpus.Contains("Cortex-A53", StringComparison.OrdinalIgnoreCase) ||
-                                       corpus.Contains("Cortex-A55", StringComparison.OrdinalIgnoreCase));
-            CpuTierKind cpu;
-            if (!Environment.Is64BitProcess ||
-                cores <= 4 ||
-                launcherRecTier == "low" ||
-                detectedTier == DeviceProfileMode.UltraLow ||
-                (gib > 0.0 && gib < 4.5) ||
-                corpus.Contains("Helio G", StringComparison.OrdinalIgnoreCase) ||
-                corpus.Contains("MT67", StringComparison.OrdinalIgnoreCase) ||
-                isLittleOnlyCortex)
-            {
-                cpu = CpuTierKind.Low;
-            }
-            else if (detectedTier == DeviceProfileMode.FlagshipOrPC ||
-                     launcherRecTier == "flagship" ||
-                     (cores >= 8 && gib >= 11.5))
-            {
-                cpu = CpuTierKind.High;
-            }
-            else
-            {
-                cpu = CpuTierKind.Mid;
-            }
-
-            DetectedGpuFamily = gpu;
-            DetectedCpuTier = cpu;
-            DetectedRendererBackend = renderer;
-
-            // Mali (non-Immortalis / non-flagship), PowerVR, Software, and Entry tiers are heavily fill-rate bound
-            bool isHighEndImmortalis = corpus.Contains("Immortalis", StringComparison.OrdinalIgnoreCase) &&
-                                       detectedTier == DeviceProfileMode.FlagshipOrPC;
-            IsFillRateSensitiveGpu =
-                gpu == GpuFamilyKind.Software ||
-                gpu == GpuFamilyKind.PowerVR ||
-                (gpu == GpuFamilyKind.Mali && !isHighEndImmortalis) ||
-                detectedTier == DeviceProfileMode.UltraLow;
-
-            // GLES / ANGLE / OpenGL on mobile incur significantly higher draw-call & FBO-switch overhead than Vulkan
-            IsHighDrawCallOverheadRenderer =
-                renderer == RendererBackendKind.GLES ||
-                renderer == RendererBackendKind.ANGLE ||
-                renderer == RendererBackendKind.OpenGL ||
-                renderer == RendererBackendKind.Software;
-
-            IsWeakCpu = cpu == CpuTierKind.Low;
+            AutoDetectedTier = det.Tier;
+            DetectedHardwareSummary = string.IsNullOrEmpty(det.Summary) ? "Unknown" : det.Summary;
+            DetectedGpuFamily = det.GpuFamily;
+            DetectedCpuTier = det.CpuTier;
+            DetectedRendererBackend = det.Renderer;
+            IsFillRateSensitiveGpu = det.IsFillRateSensitiveGpu;
+            IsHighDrawCallOverheadRenderer = det.IsHighDrawCallOverheadRenderer;
+            IsWeakCpu = det.IsWeakCpu;
+            DetectedCpuMaxMhz = det.CpuMaxMhz;
+            DetectedHasBigCores = det.HasBigCores;
+            DetectedPhysicalRamGiB = det.PhysicalRamGiB;
         }
 
         private static bool? TryReadLiveMobilePerfActive(Assembly mobilePatchesAsm)
@@ -2175,147 +1816,6 @@ namespace UltraOptimizer
                 }
                 catch { }
             }
-        }
-
-        private static long TryReadProcMemInfoTotalBytes()
-        {
-            try
-            {
-                if (!File.Exists("/proc/meminfo"))
-                    return 0L;
-
-                using var fs = new FileStream("/proc/meminfo", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var sr = new StreamReader(fs);
-                for (int i = 0; i < 6; i++)
-                {
-                    string line = sr.ReadLine();
-                    if (line == null)
-                        break;
-
-                    if (line.StartsWith("MemTotal:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string[] parts = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length >= 2 && long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long kb))
-                            return kb * 1024L;
-                    }
-                }
-            }
-            catch { }
-
-            return 0L;
-        }
-
-        private static string CollectAndroidHardwareCorpus()
-        {
-            var chunks = new List<string>(8);
-
-            try
-            {
-                string desc = Main.graphics?.GraphicsDevice?.Adapter?.Description
-                    ?? GraphicsAdapter.DefaultAdapter?.Description;
-                if (!string.IsNullOrEmpty(desc) && !desc.StartsWith(@"\\.\DISPLAY", StringComparison.OrdinalIgnoreCase))
-                    chunks.Add(desc);
-            }
-            catch { }
-
-            TryAppendSmallFile(chunks, "/sys/class/kgsl/kgsl-3d0/gpu_model", 256);
-            TryAppendSmallFile(chunks, "/sys/devices/soc0/soc_id", 128);
-            TryAppendSmallFile(chunks, "/sys/devices/soc0/machine", 128);
-            TryAppendProcCpuInfoHardware(chunks);
-            TryAppendClientLogRendererLines(chunks);
-
-            return chunks.Count > 0 ? string.Join(" | ", chunks) : string.Empty;
-        }
-
-        private static void TryAppendSmallFile(List<string> chunks, string path, int maxChars)
-        {
-            try
-            {
-                if (!File.Exists(path))
-                    return;
-
-                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var sr = new StreamReader(fs);
-                char[] buf = new char[maxChars];
-                int read = sr.Read(buf, 0, maxChars);
-                if (read > 0)
-                {
-                    string s = new string(buf, 0, read).Trim();
-                    if (!string.IsNullOrEmpty(s))
-                        chunks.Add(s);
-                }
-            }
-            catch { }
-        }
-
-        private static void TryAppendProcCpuInfoHardware(List<string> chunks)
-        {
-            try
-            {
-                if (!File.Exists("/proc/cpuinfo"))
-                    return;
-
-                using var fs = new FileStream("/proc/cpuinfo", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var sr = new StreamReader(fs);
-                string line;
-                int lines = 0;
-                while ((line = sr.ReadLine()) != null && lines++ < 220)
-                {
-                    if (line.StartsWith("Hardware", StringComparison.OrdinalIgnoreCase) ||
-                        line.StartsWith("Model", StringComparison.OrdinalIgnoreCase) ||
-                        line.StartsWith("SoC", StringComparison.OrdinalIgnoreCase))
-                    {
-                        chunks.Add(line.Trim());
-                    }
-                }
-            }
-            catch { }
-        }
-
-        private static void TryAppendClientLogRendererLines(List<string> chunks)
-        {
-            try
-            {
-                string savePath = Main.SavePath;
-                if (string.IsNullOrEmpty(savePath))
-                    return;
-
-                string[] candidates =
-                {
-                    Path.Combine(savePath, "tModLoader-Logs", "client.log"),
-                    Path.Combine(savePath, "Logs", "client.log"),
-                    Path.Combine(savePath, "client.log")
-                };
-
-                for (int c = 0; c < candidates.Length; c++)
-                {
-                    string logPath = candidates[c];
-                    if (!File.Exists(logPath))
-                        continue;
-
-                    using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                    using var sr = new StreamReader(fs);
-                    string line;
-                    int lines = 0;
-                    while ((line = sr.ReadLine()) != null && lines++ < 400)
-                    {
-                        if (line.Contains("Renderer:", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("Vulkan", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("D3D11", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("DXGI", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("Adreno", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("Mali-", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("Immortalis", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("Xclipse", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("PowerVR", StringComparison.OrdinalIgnoreCase))
-                        {
-                            chunks.Add(line.Trim());
-                        }
-                    }
-                    break;
-                }
-            }
-            catch { }
         }
 
         public static bool IsHighFpsMotionSmoothingActive()
@@ -2849,6 +2349,12 @@ namespace UltraOptimizer
             IsFillRateSensitiveGpu = false;
             IsHighDrawCallOverheadRenderer = false;
             IsWeakCpu = false;
+            DetectedCpuMaxMhz = 0;
+            DetectedHasBigCores = false;
+            DetectedPhysicalRamGiB = 0f;
+            DetectedTotalModCount = 0;
+            DetectedHeavyModCount = 0;
+            _postGraphicsHardwareRefreshed = false;
             HasPerformanceFixes = false;
             HasHighFpsSupport = false;
             ExternalConfigUiOpen = false;
