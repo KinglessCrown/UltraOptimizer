@@ -933,7 +933,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"SafeCalamityParticleKiller faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Calamity.ParticleTrim", "CalamityMod", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return 0;
             }
         }
@@ -1052,9 +1053,11 @@ namespace UltraOptimizer.Systems
                             return _dummyParticle;
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
                     _faulted = true;
+                    PatchHealthRegistry.RecordRuntimeTrip("Calamity.SCalMetaball", "CalamityMod", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
             }
 
@@ -1090,9 +1093,11 @@ namespace UltraOptimizer.Systems
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 _faulted = true;
+                PatchHealthRegistry.RecordRuntimeTrip("Calamity.SCalMetaball", "CalamityMod", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
             }
         }
     }

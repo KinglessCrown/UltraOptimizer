@@ -562,7 +562,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminanceFilterChecker faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Luminance.FilterCheck", "Luminance", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return true;
             }
         }
@@ -695,7 +696,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminanceOpt trimmer faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Luminance.ParticleTrim", "Luminance", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return 0;
             }
         }
@@ -821,7 +823,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminanceOpt trimmer faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Luminance.MetaballTrim", "Luminance", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return 0;
             }
         }

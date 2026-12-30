@@ -554,7 +554,8 @@ namespace UltraOptimizer.Systems
             {
                 _faulted = true;
                 _hasContent = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"InfernumPixelationBridge faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Infernum.Pixelation", "InfernumMode", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 callOrigHook = true;
             }
 

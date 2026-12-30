@@ -395,8 +395,8 @@ namespace UltraOptimizer.Systems
                 catch (Exception ex)
                 {
                     _tileDrawGuardFaulted = true;
-                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                        $"InnoVaultOpt TileRebuildLoader guard faulted: {ex.Message}");
+                    PatchHealthRegistry.RecordRuntimeTrip("InnoVault.TileFlush", "InnoVault", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
             }
 
@@ -1005,8 +1005,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"InnoVaultRenderHandleBridge.OnDrawBatch faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("InnoVault.RenderHandle", "InnoVault", $"OnDrawBatch: {ex.Message}",
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 fallbackToOrig = true;
             }
 
@@ -1080,8 +1080,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"InnoVaultRenderHandleBridge.TryResolveStageListForV2 faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("InnoVault.RenderHandle", "InnoVault", $"TryResolveStageListForV2: {ex.Message}",
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 filtered = instances;
                 return false;
             }
@@ -1177,8 +1177,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"InnoVaultRenderHandleBridge.OnFilterManagerEndCapture faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("InnoVault.RenderHandle", "InnoVault", $"OnFilterManagerEndCapture: {ex.Message}",
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 fallbackToOrigHook = true;
             }
 
@@ -1249,8 +1249,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"InnoVaultRenderHandleBridge.OnRenderHandleSystemPostUpdate faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("InnoVault.RenderHandle", "InnoVault", $"OnRenderHandleSystemPostUpdate: {ex.Message}",
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 if (!ranAnyHandle)
                     orig(self);
             }
@@ -1402,8 +1402,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"SafeInnoVaultParticleKiller faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("InnoVault.ParticleTrim", "InnoVault", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return 0;
             }
         }
@@ -1614,8 +1614,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"InnoVaultPrtSpawnBridge.OnAddParticle1 faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("InnoVault.PrtGate", "InnoVault", $"OnAddParticle1: {ex.Message}",
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
             }
 
             _inAddParticle = true;
@@ -1656,8 +1656,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"InnoVaultPrtSpawnBridge.OnAddParticle2 faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("InnoVault.PrtGate", "InnoVault", $"OnAddParticle2: {ex.Message}",
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
             }
 
             _inAddParticle = true;

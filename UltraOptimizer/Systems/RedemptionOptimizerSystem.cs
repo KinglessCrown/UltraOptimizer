@@ -149,50 +149,51 @@ namespace UltraOptimizer.Systems
                 _setTimeCanUseTarget = Expression.Lambda<Action<bool>>(Expression.Assign(Expression.Field(null, canUseField), bParam), bParam)
                     .Compile(OptimizerCache.PreferInterpretedExpressions);
 
-                int hooked = 0;
-
                 MethodInfo drawTargets = tdtType.GetMethod("DrawTargets", iFlags, null, new[] { typeof(On_Main.orig_CheckMonoliths) }, null);
-                if (drawTargets != null && drawTargets.ReturnType == typeof(void))
-                {
-                    MonoModHooks.Add(
-                        drawTargets,
-                        (Action<Action<object, On_Main.orig_CheckMonoliths>, object, On_Main.orig_CheckMonoliths>)OnTimeDistortionDrawTargets);
-                    hooked++;
-                }
-
                 MethodInfo canCapture = tdtType.GetMethod(
                     "On_FilterManager_CanCapture",
                     iFlags,
                     null,
                     new[] { typeof(On_FilterManager.orig_CanCapture), typeof(FilterManager) },
                     null);
-                if (canCapture != null && canCapture.ReturnType == typeof(bool))
-                {
-                    MonoModHooks.Add(
-                        canCapture,
-                        (Func<Func<object, On_FilterManager.orig_CanCapture, FilterManager, bool>, object, On_FilterManager.orig_CanCapture, FilterManager, bool>)OnTimeDistortionCanCapture);
-                    hooked++;
-                }
-
                 MethodInfo doDraw = tdtType.GetMethod(
                     "On_Main_DoDraw",
                     iFlags,
                     null,
                     new[] { typeof(On_Main.orig_DoDraw), typeof(Main), typeof(GameTime) },
                     null);
-                if (doDraw != null && doDraw.ReturnType == typeof(void))
+
+                if (drawTargets == null || drawTargets.ReturnType != typeof(void) ||
+                    canCapture == null || canCapture.ReturnType != typeof(bool) ||
+                    doDraw == null || doDraw.ReturnType != typeof(void))
                 {
-                    MonoModHooks.Add(
-                        doDraw,
-                        (Action<Action<object, On_Main.orig_DoDraw, Main, GameTime>, object, On_Main.orig_DoDraw, Main, GameTime>)OnTimeDistortionDoDraw);
-                    hooked++;
+                    PatchHealthRegistry.RecordAutoDisabled("Redemption.TimeDistortion", "Redemption", "TimeDistortionTarget signature changed", Mod);
+                    return 0;
                 }
 
-                return hooked;
+                using var group = new AtomicPatchGroup();
+                try
+                {
+                    group.Add(new Hook(
+                        drawTargets,
+                        (Action<Action<object, On_Main.orig_CheckMonoliths>, object, On_Main.orig_CheckMonoliths>)OnTimeDistortionDrawTargets));
+                    group.Add(new Hook(
+                        canCapture,
+                        (Func<Func<object, On_FilterManager.orig_CanCapture, FilterManager, bool>, object, On_FilterManager.orig_CanCapture, FilterManager, bool>)OnTimeDistortionCanCapture));
+                    group.Add(new Hook(
+                        doDraw,
+                        (Action<Action<object, On_Main.orig_DoDraw, Main, GameTime>, object, On_Main.orig_DoDraw, Main, GameTime>)OnTimeDistortionDoDraw));
+                    return group.Commit("Redemption.TimeDistortion", "Redemption", _ownedHooks);
+                }
+                catch (Exception ex)
+                {
+                    group.Rollback("Redemption.TimeDistortion", "Redemption", ex.Message, Mod);
+                    return 0;
+                }
             }
             catch (Exception ex)
             {
-                Mod.Logger.Warn($"RedemptionOpt TimeDistortionTarget hooks skipped: {ex.Message}");
+                PatchHealthRegistry.RecordAutoDisabled("Redemption.TimeDistortion", "Redemption", ex.Message, Mod);
                 return 0;
             }
         }

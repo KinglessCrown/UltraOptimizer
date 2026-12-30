@@ -2025,8 +2025,8 @@ namespace UltraOptimizer.Systems
                 catch (Exception ex)
                 {
                     _faulted = true;
-                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                        $"CwrWarpBridge faulted: {ex.Message}");
+                    PatchHealthRegistry.RecordRuntimeTrip("CalamityOverhaul.Warp", "CalamityOverhaul", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
             }
 

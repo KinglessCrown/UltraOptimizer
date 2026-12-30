@@ -18,12 +18,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Python 3
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -49,13 +49,13 @@ jobs:
           echo "Using tModLoader release: $TML_TAG"
 
       - name: Set up .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
 
       - name: Cache tModLoader runtime archive
         id: cache-tml
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/tmodloader
           key: tml-linux-${{ steps.tml.outputs.tag }}
@@ -160,7 +160,7 @@ jobs:
           ls -lh dist/
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: UltraOptimizer-v${{ steps.meta.outputs.version }}
           path: |

@@ -586,8 +586,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _pipelineFaulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"CalamityEntropyOpt CEScreenPipeline faulted (falling back to vanilla): {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("CalamityEntropy.Pipeline", "CalamityEntropy", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 orig(self, spriteBatch, graphicsDevice, screenSwap);
             }
         }

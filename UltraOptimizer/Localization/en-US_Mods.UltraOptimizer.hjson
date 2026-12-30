@@ -323,7 +323,7 @@ Configs: {
 
 		OptimizeFargoSouls: {
 			Label: Optimize Fargo's Souls FX
-			Tooltip: Live toggle (On by default; no reload). Optimizes Fargo's Souls v2.0 particles (25+ pools, leak fix, empty-layer skips), all 8 metaballs, BaseDeathray CutTiles storms, and ClientConfig limits. Visual cuts auto-disable on Flagship/PC & Vanilla. (/uo fargo)
+			Tooltip: Live toggle (On by default; no reload). Optimizes Fargo's Souls v2.0 particles (25+ pools, leak fix, empty-layer skips), all 8 metaballs, and ClientConfig limits. Visual cuts auto-disable on Flagship/PC & Vanilla. (/uo fargo)
 		}
 	}
 

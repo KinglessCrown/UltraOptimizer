@@ -2023,8 +2023,8 @@ namespace UltraOptimizer.Systems
             {
                 _faulted = true;
                 _fallbackAllLayers = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"CalamityPixelationBridge faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Calamity.Pixelation", "CalamityMod", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 orig(targetCollection, pixelationMatrix, drawerCollection);
                 return;
             }
@@ -2160,8 +2160,8 @@ namespace UltraOptimizer.Systems
                 catch (Exception ex)
                 {
                     _faulted = true;
-                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                        $"CalamityRendererLayerBridge faulted: {ex.Message}");
+                    PatchHealthRegistry.RecordRuntimeTrip("Calamity.RendererLayer", "CalamityMod", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
             }
 

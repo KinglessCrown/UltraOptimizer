@@ -555,7 +555,6 @@ namespace UltraOptimizer
 
         public static bool ShouldApplyFrameSkipAntiSpiral => FrameSkipAntiSpiral;
         public static bool ShouldUseFargoDirectTrails => OptimizeFargoSouls && FargoDirectTrails && IsBossStormRuntimeActive;
-        public static bool ShouldThrottleFargoCutTiles => OptimizeFargoSouls && IsBossStormRuntimeActive;
 
         internal static bool IsProfileBossStormEligible(DeviceProfileMode profile)
         {

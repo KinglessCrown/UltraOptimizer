@@ -590,7 +590,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"SafeVfxPlusParticleKiller faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("VFXPlus.ParticleTrim", "VFXPlus", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return 0;
             }
         }

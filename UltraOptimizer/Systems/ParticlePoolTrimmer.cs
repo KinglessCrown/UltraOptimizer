@@ -258,7 +258,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"ParticlePoolTrimmer ({PoolName}) faulted and disabled: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip($"ParticlePool.{PoolName}", "UltraOptimizer", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return 0;
             }
         }
@@ -307,7 +308,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"NonGenericIListTrimmer ({PoolName}) faulted and disabled: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip($"ParticlePool.{PoolName}", "UltraOptimizer", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return 0;
             }
         }

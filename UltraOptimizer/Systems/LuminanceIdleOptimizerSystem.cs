@@ -1190,7 +1190,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminancePixelationBridge faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Luminance.Pixelation", "Luminance", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 for (int i = 0; i < 4; i++)
                     _layerHasContent[i] = true;
                 origHook(self, origCheckMonoliths);
@@ -1514,7 +1515,8 @@ namespace UltraOptimizer.Systems
                 catch (Exception ex)
                 {
                     _faulted = true;
-                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminanceParticleDrawBridge faulted: {ex.Message}");
+                    PatchHealthRegistry.RecordRuntimeTrip("Luminance.ParticleDraw", "Luminance", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
 
                 if (isIdle)
@@ -1618,7 +1620,8 @@ namespace UltraOptimizer.Systems
                     try { Main.spriteBatch.End(); } catch { }
                 }
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminanceParticleDrawBridge active fast-path faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Luminance.ParticleDraw", "Luminance", $"FastPath: {ex.Message}",
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
             }
         }
     }
@@ -1715,7 +1718,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminanceIdleFilterChecker faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Luminance.IdleFilter", "Luminance", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return true;
             }
         }
@@ -2047,7 +2051,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _faulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminancePrimitiveTrailBridge faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Luminance.PrimitiveTrail", "Luminance", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return orig(positions, settings, pointsToCreate);
             }
             finally
@@ -2133,7 +2138,8 @@ namespace UltraOptimizer.Systems
                 catch (Exception ex)
                 {
                     _faulted = true;
-                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn($"LuminanceMetaballPrepareBridge faulted: {ex.Message}");
+                    PatchHealthRegistry.RecordRuntimeTrip("Luminance.MetaballPrepare", "Luminance", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
             }
 

@@ -117,7 +117,7 @@ private static void OnDrawThing(Action<object> orig, object self)
 
 ## 9. Profiles and cooperation
 
-- `FlagshipOrPC` and `VanillaBackend` stay clean: no boss storm AddLight/Sound hooks; `FargoDirectTrails` and `CutTiles` inactive; `Auto` caps and swing FX `Off`.
+- `FlagshipOrPC` and `VanillaBackend` stay clean: no boss storm AddLight/Sound hooks; `FargoDirectTrails` inactive; `Auto` caps and swing FX `Off`.
 - `VanillaBossBoost` is 100% vanilla while calm (`PreserveVanillaVisuals`, `IsBossStormRuntimeActive`).
 - `Auto` quality settings resolve through `OptimizerCache.EffectiveProfileQualityTier` (0-4), anchored to `AdaptiveFpsThreshold`.
 - Keep `WeaponProjectileFxCap` and `BossProjectileFxCap` separate.
@@ -165,6 +165,4 @@ The audit only reads files. CI builds the mod, but its dedicated-server boot nev
 
 ## Known gaps (delete each once fixed)
 
-- `FargoSoulsOptimizerSystem` limits `BaseDeathray.CutTiles` to 4 calls per tick in boss storms. Tile cutting breaks grass and pots, so this affects gameplay. Do not copy the pattern, and ask before changing it.
-- Nothing calls `RecordRuntimeTrip` yet.
-- Most systems do not use `AtomicPatchGroup`. Migrate one only when you are already changing its hooks.
+- Older single-hook or uncoupled systems still use `MonoModHooks.Add`; migrate coupled groups to `AtomicPatchGroup` when modifying their hooks.

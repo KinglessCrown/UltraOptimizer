@@ -5,6 +5,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.Graphics.Renderers;
 using Terraria.ModLoader;
@@ -18,9 +19,7 @@ namespace UltraOptimizer.Systems
     ///    Eliminates per-call half-res RenderTarget rent, GPU RT switch, full clear, and 2x fullscreen blit
     ///    (saving 96 RT switches/frame during 48 SparklingLoveDeathray2 beams) while keeping every beam 100% visible.
     ///    Profile-gated (auto-disabled on Flagship/PC high-end &amp; Vanilla Backend) and live-toggleable (/uo fargotrails).
-    /// 2. BaseDeathray.CutTiles Storm Guard:
-    ///    Caps multi-beam PlotTileLine tile checks to 4/tick on mobile profiles without touching damage or hitboxes.
-    /// 3. Unified Particle System Hooks (GlobalParticleSystem + BlendingSmoke / Sand / Scream manual handlers):
+    /// 2. Unified Particle System Hooks (GlobalParticleSystem + BlendingSmoke / Sand / Scream manual handlers):
     ///    - Spawn-time hook on AddParticleToSystem covering all 25+ Fargo particle pools &amp; 6 emitters:
     ///      fixes Fargo's own IPooledParticle.RestInPool() pool leak on rejection, culls off-screen spawns,
     ///      enforces ParticleProfile caps (including same-tick bursts) and low-tier stride, while preserving
@@ -29,15 +28,17 @@ namespace UltraOptimizer.Systems
     ///      DrawTargets, UpdateParticleSystems, and all 3 manual handlers (eliminates empty RT switches/blits
     ///      and up to 33 empty SpriteBatch flushes/frame across all 11 DrawLayers).
     ///    - Periodic off-screen &amp; over-cap trimming across regular, pixelated, and manual particle pools.
-    /// 4. Metaball System Hooks (MetaballSystem + all 8 *MetaballParticle.SpawnParticle methods):
+    /// 3. Metaball System Hooks (MetaballSystem + all 8 *MetaballParticle.SpawnParticle methods):
     ///    - Lossless zero-alloc idle skips on PreUpdateEntities, PrepareMetaballs, and DrawMetaballs
     ///      (eliminates 60Hz LINQ + 7 per-frame closures/LINQ allocations when idle).
     ///    - Spawn-time off-screen culling &amp; caps on all 8 metaball particle types + periodic trimming + world-unload clear.
-    /// 5. FargowiltasSouls.Core.ClientConfig sync (ParticleLimit &amp; ScreenshakeStrength, cleanly restored).
+    /// 4. FargowiltasSouls.Core.ClientConfig sync (ParticleLimit &amp; ScreenshakeStrength, cleanly restored).
     /// Zero hard dependencies, 100% iOS/Android AOT-safe (PreferInterpretedExpressions), zero MobilePerfSuite overlap.
     /// </summary>
     public class FargoSoulsOptimizerSystem : ModSystem
     {
+        private static readonly List<IDisposable> _ownedHooks = new();
+
         // 1. Direct-Draw RenderTrail state
         private delegate void OrigRenderTrail(
             Vector2[] positions,
@@ -66,16 +67,12 @@ namespace UltraOptimizer.Systems
         private static bool _directTrailFaulted;
         private static int _fargoOffscreenRtDepth;
 
-        // 2. BaseDeathray.CutTiles storm guard state
-        private static uint _cutTilesTick = uint.MaxValue;
-        private static int _cutTilesThisTick;
-
-        // 3. GlobalParticleSystem + Manual Handlers bridge cleanup & trim delegates
+        // 2. GlobalParticleSystem + Manual Handlers bridge cleanup & trim delegates
         private static Action _clearParticleBridge;
         private static Action<int, bool, float, float, float, float> _trimParticles;
         private static Action _resetParticleHint;
 
-        // 4. MetaballSystem + 8 *MetaballParticle hooks & trimmers
+        // 3. MetaballSystem + 8 *MetaballParticle hooks & trimmers
         private static IParticlePoolTrimmer[] _metaballTrimmers = Array.Empty<IParticlePoolTrimmer>();
         private static Action[] _metaballClearers = Array.Empty<Action>();
         private static Func<int>[] _metaballCountGetters = Array.Empty<Func<int>>();
@@ -84,7 +81,7 @@ namespace UltraOptimizer.Systems
         private static Action _clearMetaballBridge;
         private static Action _clearDrawAtLayerBridge;
 
-        // 5. FargowiltasSouls.Core.ClientConfig sync state (never touches server-side SoulConfig)
+        // 4. FargowiltasSouls.Core.ClientConfig sync state (never touches server-side SoulConfig)
         private static Type _fargoConfigType;
         private static object _fargoConfigInstance;
         private static MemberInfo _fargoParticleLimitMember;
@@ -120,12 +117,8 @@ namespace UltraOptimizer.Systems
             Assembly daybreakAsm = ModLoader.TryGetMod("Daybreak", out Mod dbMod) ? dbMod.Code : null;
 
             int totalHooks = 0;
-            int trailHooks = SetupRenderTrailDirectDraw(fargoAsm, daybreakAsm);
-            totalHooks += trailHooks;
-            int offscreenGuards = trailHooks > 0 ? SetupOffscreenRtGuards(fargoAsm) : 0;
-            totalHooks += offscreenGuards;
-            int cutHooks = SetupBaseDeathrayCutTiles(fargoAsm);
-            totalHooks += cutHooks;
+            int directTrailTotal = SetupRenderTrailDirectDrawAtomic(fargoAsm, daybreakAsm, out int trailHooks, out int offscreenGuards);
+            totalHooks += directTrailTotal;
             int particleHooks = SetupParticleSystemOptimizations(fargoAsm);
             totalHooks += particleHooks;
             int metaballHooks = SetupMetaballOptimizations(fargoAsm);
@@ -139,16 +132,12 @@ namespace UltraOptimizer.Systems
 
             if (totalHooks > 0)
                 PatchHealthRegistry.RecordActive("Fargo.SoulsOpt", "FargowiltasSouls", totalHooks);
-            if (trailHooks > 0)
-                PatchHealthRegistry.RecordActive("Fargo.DirectTrails", "FargowiltasSouls", trailHooks + offscreenGuards);
-            else if (daybreakAsm != null)
-                PatchHealthRegistry.RecordAutoDisabled("Fargo.DirectTrails", "FargowiltasSouls", "RenderTrail signature changed", Mod);
 
             if (_fargoConfigType != null)
                 OptimizerCache.RegisterExternalConfigGuard(RestoreFargoClientConfig, OnExternalConfigSaved);
 
             Mod.Logger.Info(
-                $"FargoSoulsOpt: active ({totalHooks} hook(s): directTrail={trailHooks}, offscreenGuard={offscreenGuards}, cutTiles={cutHooks}, " +
+                $"FargoSoulsOpt: active ({totalHooks} hook(s): directTrail={trailHooks}, offscreenGuard={offscreenGuards}, " +
                 $"particles={particleHooks}, metaballs={metaballHooks}, drawLayers={drawLayerHooks}, metaballTrimmers={_metaballTrimmers.Length}, " +
                 $"clientConfig={_fargoConfigInstance != null}).");
         }
@@ -156,11 +145,14 @@ namespace UltraOptimizer.Systems
         // =====================================================================
         // 1. FargoSoulsUtil.RenderTrail Direct-Draw Bypass (All 76 Callers)
         // =====================================================================
-        private int SetupRenderTrailDirectDraw(Assembly fargoAsm, Assembly daybreakAsm)
+        private int SetupRenderTrailDirectDrawAtomic(Assembly fargoAsm, Assembly daybreakAsm, out int trailHooks, out int offscreenGuards)
         {
+            trailHooks = 0;
+            offscreenGuards = 0;
             if (daybreakAsm == null)
                 return 0;
 
+            using var group = new AtomicPatchGroup();
             try
             {
                 const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -371,46 +363,43 @@ namespace UltraOptimizer.Systems
                     fullBody, pPts, pWidth, pColor, pShader, pSmooth, pBlend, pProj)
                     .Compile(OptimizerCache.PreferInterpretedExpressions);
 
-                MonoModHooks.Add(renderTrail, (HookRenderTrail)OnRenderTrail);
-                return 1;
+                group.Add(new Hook(renderTrail, (HookRenderTrail)OnRenderTrail));
+                trailHooks = 1;
+
+                const BindingFlags offFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+                (string TypeName, string MethodName)[] offTargets =
+                {
+                    ("FargowiltasSouls.Common.Graphics.Renderers.EridanusDeathrayRenderer", "PrepareDeathrayTarget"),
+                    ("FargowiltasSouls.Common.Graphics.Renderers.FlameFieldRenderer", "PrepareTarget")
+                };
+
+                for (int i = 0; i < offTargets.Length; i++)
+                {
+                    Type t = fargoAsm.GetType(offTargets[i].TypeName);
+                    MethodInfo m = t?.GetMethod(offTargets[i].MethodName, offFlags, null, new[] { typeof(GameTime) }, null);
+                    if (m == null || m.ReturnType != typeof(void))
+                    {
+                        _directDrawTrail = null;
+                        trailHooks = 0;
+                        offscreenGuards = 0;
+                        group.Rollback("Fargo.DirectTrails", "FargowiltasSouls", $"Offscreen guard '{offTargets[i].MethodName}' missing", Mod);
+                        return 0;
+                    }
+
+                    group.Add(new Hook(m, (Action<Action<object, GameTime>, object, GameTime>)OnFargoOffscreenRtPass));
+                    offscreenGuards++;
+                }
+
+                return group.Commit("Fargo.DirectTrails", "FargowiltasSouls", _ownedHooks);
             }
             catch (Exception ex)
             {
-                Mod.Logger.Warn($"FargoSoulsOpt RenderTrail direct-draw skipped: {ex.Message}");
                 _directDrawTrail = null;
+                trailHooks = 0;
+                offscreenGuards = 0;
+                group.Rollback("Fargo.DirectTrails", "FargowiltasSouls", ex.Message, Mod);
                 return 0;
             }
-        }
-
-        private int SetupOffscreenRtGuards(Assembly fargoAsm)
-        {
-            int hooked = 0;
-            const BindingFlags iFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-            (string TypeName, string MethodName)[] targets =
-            {
-                ("FargowiltasSouls.Common.Graphics.Renderers.EridanusDeathrayRenderer", "PrepareDeathrayTarget"),
-                ("FargowiltasSouls.Common.Graphics.Renderers.FlameFieldRenderer", "PrepareTarget")
-            };
-
-            for (int i = 0; i < targets.Length; i++)
-            {
-                try
-                {
-                    Type t = fargoAsm.GetType(targets[i].TypeName);
-                    MethodInfo m = t?.GetMethod(targets[i].MethodName, iFlags, null, new[] { typeof(GameTime) }, null);
-                    if (m != null && m.ReturnType == typeof(void))
-                    {
-                        MonoModHooks.Add(m, (Action<Action<object, GameTime>, object, GameTime>)OnFargoOffscreenRtPass);
-                        hooked++;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Mod.Logger.Warn($"FargoSoulsOpt offscreen guard '{targets[i].MethodName}' skipped: {ex.Message}");
-                }
-            }
-
-            return hooked;
         }
 
         private static void OnFargoOffscreenRtPass(Action<object, GameTime> orig, object self, GameTime gameTime)
@@ -527,8 +516,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _directTrailFaulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"FargoSoulsOpt RenderTrail direct-draw faulted (falling back to vanilla RT): {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Fargo.DirectTrails", "FargowiltasSouls", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 pts.Clear();
                 orig(positions, widthFunction, colorFunction, offset, shader, smoothingSegments, blendState);
                 return;
@@ -538,59 +527,7 @@ namespace UltraOptimizer.Systems
         }
 
         // =====================================================================
-        // 2. BaseDeathray.CutTiles Storm Guard (Eliminates 6,000 tile scans/tick)
-        // =====================================================================
-        private int SetupBaseDeathrayCutTiles(Assembly fargoAsm)
-        {
-            try
-            {
-                Type baseRayType = fargoAsm.GetType("FargowiltasSouls.Content.Projectiles.Deathrays.BaseDeathray");
-                MethodInfo cutTiles = baseRayType?.GetMethod(
-                    "CutTiles",
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
-                    null,
-                    Type.EmptyTypes,
-                    null);
-
-                if (cutTiles == null || cutTiles.ReturnType != typeof(void))
-                    return 0;
-
-                MonoModHooks.Add(cutTiles, (Action<Action<object>, object>)OnBaseDeathrayCutTiles);
-                return 1;
-            }
-            catch (Exception ex)
-            {
-                Mod.Logger.Warn($"FargoSoulsOpt BaseDeathray.CutTiles guard skipped: {ex.Message}");
-                return 0;
-            }
-        }
-
-        private static void OnBaseDeathrayCutTiles(Action<object> orig, object self)
-        {
-            if (OptimizerCache.ConfigLoaded &&
-                !Main.gameMenu &&
-                OptimizerCache.ShouldThrottleFargoCutTiles)
-            {
-                uint tick = Main.GameUpdateCount;
-                if (tick != _cutTilesTick)
-                {
-                    _cutTilesTick = tick;
-                    _cutTilesThisTick = 0;
-                }
-
-                // Allow up to 4 beam CutTiles calls/tick (normal single beams still cut grass/pots,
-                // while 48-beam Sparkling Love storms drop from ~6,000 PlotTileLine checks/tick to ~500).
-                if (_cutTilesThisTick >= 4)
-                    return;
-
-                _cutTilesThisTick++;
-            }
-
-            orig(self);
-        }
-
-        // =====================================================================
-        // 3. GlobalParticleSystem + Manual Handlers (All 25+ Pools & 6 Emitters)
+        // 2. GlobalParticleSystem + Manual Handlers (All 25+ Pools & 6 Emitters)
         // =====================================================================
         private int SetupParticleSystemOptimizations(Assembly fargoAsm)
         {
@@ -1110,13 +1047,17 @@ namespace UltraOptimizer.Systems
             _resetParticleHint?.Invoke();
             _trailScratch.Clear();
             _fargoOffscreenRtDepth = 0;
-            _cutTilesTick = uint.MaxValue;
-            _cutTilesThisTick = 0;
             _lastBossState = false;
         }
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+
             RestoreFargoClientConfig();
             try { _clearParticleBridge?.Invoke(); } catch { }
             try { _clearMetaballBridge?.Invoke(); } catch { }
@@ -1129,8 +1070,6 @@ namespace UltraOptimizer.Systems
             _cachedOrthoH = 0;
             _directTrailFaulted = false;
             _fargoOffscreenRtDepth = 0;
-            _cutTilesTick = uint.MaxValue;
-            _cutTilesThisTick = 0;
 
             _clearParticleBridge = null;
             _trimParticles = null;

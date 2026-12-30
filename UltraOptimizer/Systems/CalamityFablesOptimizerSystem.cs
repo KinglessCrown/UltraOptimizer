@@ -5,6 +5,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.Graphics.Effects;
@@ -36,6 +37,7 @@ namespace UltraOptimizer.Systems
     /// </summary>
     public class CalamityFablesOptimizerSystem : ModSystem
     {
+        private static readonly List<IDisposable> _ownedHooks = new();
         private static bool _active;
 
         // 1. SpectralPuddleDrawingSystem
@@ -152,13 +154,22 @@ namespace UltraOptimizer.Systems
                 _getSpectralDust = Expression.Lambda<Func<List<int>>>(Expression.Field(null, dustField))
                     .Compile(OptimizerCache.PreferInterpretedExpressions);
 
-                MonoModHooks.Add(drawRt, (Action<Action<object>, object>)OnSpectralDrawToRt);
-                MonoModHooks.Add(drawPools, (Action<Action<object>, object>)OnSpectralDrawPools);
-                return 2;
+                using var group = new AtomicPatchGroup();
+                try
+                {
+                    group.Add(new Hook(drawRt, (Action<Action<object>, object>)OnSpectralDrawToRt));
+                    group.Add(new Hook(drawPools, (Action<Action<object>, object>)OnSpectralDrawPools));
+                    return group.Commit("CalamityFables.SpectralPuddle", "CalamityFables", _ownedHooks);
+                }
+                catch (Exception ex)
+                {
+                    group.Rollback("CalamityFables.SpectralPuddle", "CalamityFables", ex.Message, Mod);
+                    return 0;
+                }
             }
             catch (Exception ex)
             {
-                Mod.Logger.Warn($"CalamityFablesOpt SpectralPuddle skipped: {ex.Message}");
+                PatchHealthRegistry.RecordAutoDisabled("CalamityFables.SpectralPuddle", "CalamityFables", ex.Message, Mod);
                 return 0;
             }
         }
@@ -240,13 +251,22 @@ namespace UltraOptimizer.Systems
                 if (_getBloomedDustCount == null)
                     return 0;
 
-                MonoModHooks.Add(drawRt, (Action<Action<object>, object>)OnNoitaDrawToRt);
-                MonoModHooks.Add(drawBlooms, (Action<Action<object>, object>)OnNoitaDrawBlooms);
-                return 2;
+                using var group = new AtomicPatchGroup();
+                try
+                {
+                    group.Add(new Hook(drawRt, (Action<Action<object>, object>)OnNoitaDrawToRt));
+                    group.Add(new Hook(drawBlooms, (Action<Action<object>, object>)OnNoitaDrawBlooms));
+                    return group.Commit("CalamityFables.NoitaBloom", "CalamityFables", _ownedHooks);
+                }
+                catch (Exception ex)
+                {
+                    group.Rollback("CalamityFables.NoitaBloom", "CalamityFables", ex.Message, Mod);
+                    return 0;
+                }
             }
             catch (Exception ex)
             {
-                Mod.Logger.Warn($"CalamityFablesOpt NoitaBloomLayer skipped: {ex.Message}");
+                PatchHealthRegistry.RecordAutoDisabled("CalamityFables.NoitaBloom", "CalamityFables", ex.Message, Mod);
                 return 0;
             }
         }
@@ -893,6 +913,12 @@ namespace UltraOptimizer.Systems
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+
             RestoreClientConfig();
 
             _clearParticleBridge?.Invoke();
