@@ -1,5 +1,5 @@
 displayName = UltraOptimizer
 author = The Kindest (@qeul)
-version = 5.1.1.1
+version = 5.1.1.2
 side = Client
 sortAfter = PerformanceFixes, HighFPSSupport, Daybreak, Fargowiltas, FargowiltasSouls, InnoVault, CalamityMod, CalamityEntropy, CalamityOverhaul, InfernumMode, Luminance, NoxusBoss, WoTM, Redemption, SpiritReforged, CalamityHunt, CatalystMod, VFXPlus, StarlightRiver, CalamityFables, Stellamod, StarsAbove, tsorcRevamp, RagnarokMod, Split
