@@ -19,14 +19,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Run static mod auditor
-        run: python3 scripts/audit_mod.py
+      - name: Run static mod auditor & self-tests
+        run: |
+          python3 scripts/test_audit_mod.py
+          python3 scripts/audit_mod.py
 
       - name: Read mod version from build.txt
         id: meta
