@@ -567,10 +567,18 @@ namespace UltraOptimizer.Systems
         private static bool ProbeLumenylOnScreen()
         {
             int targetType = _lumenylTileType;
-            int minX = Math.Max(1, (int)(Main.screenPosition.X * 0.0625f) - 12);
-            int maxX = Math.Min(Main.maxTilesX - 2, (int)((Main.screenPosition.X + Main.screenWidth) * 0.0625f) + 12);
-            int minY = Math.Max(1, (int)(Main.screenPosition.Y * 0.0625f) - 12);
-            int maxY = Math.Min(Main.maxTilesY - 2, (int)((Main.screenPosition.Y + Main.screenHeight) * 0.0625f) + 12);
+            Vector2 zoom = Main.GameViewMatrix?.Zoom ?? Vector2.One;
+            float zx = zoom.X > 0.1f ? Math.Min(zoom.X, 1f) : 1f;
+            float zy = zoom.Y > 0.1f ? Math.Min(zoom.Y, 1f) : 1f;
+            float cx = Main.screenPosition.X + Main.screenWidth * 0.5f;
+            float cy = Main.screenPosition.Y + Main.screenHeight * 0.5f;
+            float halfW = (Main.screenWidth * 0.5f) / zx;
+            float halfH = (Main.screenHeight * 0.5f) / zy;
+
+            int minX = Math.Max(1, (int)((cx - halfW) * 0.0625f) - 12);
+            int maxX = Math.Min(Main.maxTilesX - 2, (int)((cx + halfW) * 0.0625f) + 12);
+            int minY = Math.Max(1, (int)((cy - halfH) * 0.0625f) - 12);
+            int maxY = Math.Min(Main.maxTilesY - 2, (int)((cy + halfH) * 0.0625f) + 12);
 
             for (int x = minX; x <= maxX; x++)
             {

@@ -395,8 +395,8 @@ namespace UltraOptimizer.Systems
             {
                 _lavaFaulted = true;
                 _lavaRtClean = false;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"CalamityEngineOpt ModLavaStyleSystem faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Calamity.LavaRtCache", "CalamityMod", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
             }
 
             if (shouldSkip)
@@ -429,8 +429,8 @@ namespace UltraOptimizer.Systems
             {
                 _lavaFaulted = true;
                 _lavaRtClean = false;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"CalamityEngineOpt ModLavaStyleSystem post-update faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Calamity.LavaRtCache", "CalamityMod", $"PostUpdate: {ex.Message}",
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
             }
         }
 
@@ -628,8 +628,8 @@ namespace UltraOptimizer.Systems
                 catch (Exception ex)
                 {
                     _sunkenFaulted = true;
-                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                        $"CalamityEngineOpt SunkenSeaBurrowsBG BlackFill faulted: {ex.Message}");
+                    PatchHealthRegistry.RecordRuntimeTrip("Calamity.SunkenSeaBG", "CalamityMod", $"BlackFill: {ex.Message}",
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
             }
 
@@ -704,8 +704,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _sunkenFaulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"CalamityEngineOpt SunkenSeaBurrowsBG faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Calamity.SunkenSeaBG", "CalamityMod", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 runOrig = true;
             }
 
@@ -722,9 +722,11 @@ namespace UltraOptimizer.Systems
                     bool rtLost = waterRtAfter != null && (waterRtAfter.IsDisposed || waterRtAfter.IsContentLost);
                     _sunkenWaterRtDirty = (_getSunkenTransparency?.Invoke() ?? 0f) > 0f || rtLost;
                 }
-                catch
+                catch (Exception ex)
                 {
                     _sunkenFaulted = true;
+                    PatchHealthRegistry.RecordRuntimeTrip("Calamity.SunkenSeaBG", "CalamityMod", $"PostDraw: {ex.Message}",
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
             }
         }
@@ -854,8 +856,8 @@ namespace UltraOptimizer.Systems
                 catch (Exception ex)
                 {
                     _ropeFaulted = true;
-                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                        $"CalamityEngineOpt RopeManagerSystem faulted: {ex.Message}");
+                    PatchHealthRegistry.RecordRuntimeTrip("Calamity.RopeManager", "CalamityMod", ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 }
             }
 
@@ -941,8 +943,8 @@ namespace UltraOptimizer.Systems
             catch (Exception ex)
             {
                 _dogMbFaulted = true;
-                ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>()?.Logger.Warn(
-                    $"CalamityEngineOpt DoGVisualsManager zero-LINQ faulted: {ex.Message}");
+                PatchHealthRegistry.RecordRuntimeTrip("Calamity.DoGVisuals", "CalamityMod", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
                 return orig();
             }
         }
@@ -1369,14 +1371,15 @@ namespace UltraOptimizer.Systems
                 if (list == null || list.Count == 0)
                     return;
 
-                // 2. Generous off-screen cull (+380px drift margin)
-                if (OptimizerCache.CullOffscreenCalamityParticles)
+                // 2. Zoom-aware off-screen cull (+320px viewport pad + 60px extra drift pad = +380px)
+                if (OptimizerCache.CullOffscreenCalamityParticles &&
+                    OptimizerCache.HostileProjMaxX > OptimizerCache.HostileProjMinX)
                 {
-                    float margin = 380f;
-                    if (basePosition.X < Main.screenPosition.X - margin ||
-                        basePosition.X > Main.screenPosition.X + Main.screenWidth + margin ||
-                        basePosition.Y < Main.screenPosition.Y - margin ||
-                        basePosition.Y > Main.screenPosition.Y + Main.screenHeight + margin)
+                    const float driftPad = 60f;
+                    if (basePosition.X < OptimizerCache.HostileProjMinX - driftPad ||
+                        basePosition.X > OptimizerCache.HostileProjMaxX + driftPad ||
+                        basePosition.Y < OptimizerCache.HostileProjMinY - driftPad ||
+                        basePosition.Y > OptimizerCache.HostileProjMaxY + driftPad)
                     {
                         return;
                     }

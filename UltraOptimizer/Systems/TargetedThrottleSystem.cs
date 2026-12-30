@@ -80,7 +80,9 @@ namespace UltraOptimizer.Systems
             if ((tick % 15u) != 9u)
                 return;
 
-            if (OptimizerCache.PreserveVanillaVisuals || OptimizerCache.IsCalmFlagshipOrPC)
+            if (OptimizerCache.PreserveVanillaVisuals ||
+                OptimizerCache.IsCalmFlagshipOrPC ||
+                !OptimizerCache.EnableTargetedThrottling)
             {
                 ClearDeltasIfActive();
                 return;
@@ -88,8 +90,7 @@ namespace UltraOptimizer.Systems
 
             SampleBuckets();
 
-            if (!OptimizerCache.EnableTargetedThrottling ||
-                !OptimizerCache.AdaptiveStressActive ||
+            if (!OptimizerCache.AdaptiveStressActive ||
                 BenchmarkAndAbSystem.IsRunning)
             {
                 ClearDeltasIfActive();
@@ -319,6 +320,9 @@ namespace UltraOptimizer.Systems
 
         internal static string FormatHotspotsSummary()
         {
+            if (!OptimizerCache.EnableTargetedThrottling && !Main.gameMenu)
+                SampleBuckets();
+
             float total = 0f;
             for (int i = 0; i < OptimizerCache.CosmeticBucketCount; i++)
                 total += _bucketScoreEma[i];

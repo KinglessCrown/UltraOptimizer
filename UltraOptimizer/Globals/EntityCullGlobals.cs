@@ -127,6 +127,10 @@ namespace UltraOptimizer.Globals
         private static uint _projCountGen = 1u;
         private static uint _lastCountScanTick = uint.MaxValue;
         private static int _lastCountScanMask = -1;
+        private static int _lastExtrasWhoAmI = -1;
+        private static uint _lastExtrasFrameId;
+        private static int _lastExtrasTargetVis = 100;
+        private static bool _lastExtrasFriendlyExempt;
 
         private static ushort[] BuildStableSlotRankTable(int size)
         {
@@ -175,6 +179,10 @@ namespace UltraOptimizer.Globals
             _projCountGen = 1u;
             _lastCountScanTick = uint.MaxValue;
             _lastCountScanMask = -1;
+            _lastExtrasWhoAmI = -1;
+            _lastExtrasFrameId = 0u;
+            _lastExtrasTargetVis = 100;
+            _lastExtrasFriendlyExempt = false;
         }
 
         public override void Unload()
@@ -193,6 +201,10 @@ namespace UltraOptimizer.Globals
             _projCountGen = 1u;
             _lastCountScanTick = uint.MaxValue;
             _lastCountScanMask = -1;
+            _lastExtrasWhoAmI = -1;
+            _lastExtrasFrameId = 0u;
+            _lastExtrasTargetVis = 100;
+            _lastExtrasFriendlyExempt = false;
             _fadedOwnProjIndex = -1;
             _fadedOwnProjOrigAlpha = 0;
             OptimizerCache.ActiveOwnWeaponDrawAlpha = 1f;
@@ -259,6 +271,10 @@ namespace UltraOptimizer.Globals
         public static void BeginProjectileDrawFrame()
         {
             RestoreOwnWeaponDrawState(null);
+            _lastExtrasWhoAmI = -1;
+            _lastExtrasFrameId = 0u;
+            _lastExtrasTargetVis = 100;
+            _lastExtrasFriendlyExempt = false;
 
             if (_projDrawFrameByType.Length == 0)
                 return;
@@ -382,6 +398,10 @@ namespace UltraOptimizer.Globals
             _projCountGen = 1u;
             _lastCountScanTick = uint.MaxValue;
             _lastCountScanMask = -1;
+            _lastExtrasWhoAmI = -1;
+            _lastExtrasFrameId = 0u;
+            _lastExtrasTargetVis = 100;
+            _lastExtrasFriendlyExempt = false;
             RestoreOwnWeaponDrawState(null);
         }
 
@@ -597,22 +617,24 @@ namespace UltraOptimizer.Globals
             if (hideOtherVis && IsHiddenOtherPlayerProjectile(projectile))
                 return MarkDrawSkipped(projectile);
 
+            bool friendlyExempt = false;
             if (!projectile.hostile)
             {
                 if (OptimizerCache.ActiveFriendlyProjCull && IsFriendlyOffscreenCulled(projectile))
                     return MarkDrawSkipped(projectile);
 
-                if (friendlyCap > 0 &&
-                    !Main.gameMenu &&
-                    (_reviveAuraType == -1 || projectile.type != _reviveAuraType) &&
-                    !IsFriendlyDensityCapExempt(projectile))
+                if (friendlyCap > 0 && !Main.gameMenu && (_reviveAuraType == -1 || projectile.type != _reviveAuraType))
                 {
-                    int type = projectile.type;
-                    if ((uint)type < (uint)_projCountTickByType.Length)
+                    friendlyExempt = IsFriendlyDensityCapExempt(projectile);
+                    if (!friendlyExempt)
                     {
-                        int totalOfType = _projCountTickByType[type] == _projCountGen ? _projFriendlyTotalByType[type] : 0;
-                        if (totalOfType > friendlyCap && !ShouldKeepStableSlot(projectile.whoAmI, friendlyCap, totalOfType))
-                            return MarkDrawSkipped(projectile);
+                        int type = projectile.type;
+                        if ((uint)type < (uint)_projCountTickByType.Length)
+                        {
+                            int totalOfType = _projCountTickByType[type] == _projCountGen ? _projFriendlyTotalByType[type] : 0;
+                            if (totalOfType > friendlyCap && !ShouldKeepStableSlot(projectile.whoAmI, friendlyCap, totalOfType))
+                                return MarkDrawSkipped(projectile);
+                        }
                     }
                 }
             }
@@ -647,7 +669,7 @@ namespace UltraOptimizer.Globals
 
             if (targetVis > 0 && targetVis < 100)
             {
-                if (OptimizerCache.OwnWeaponEntityDrawHooksActive)
+                if (OptimizerCache.OwnWeaponEntityDrawHooksActive && OptimizerCache.ProjPostDrawSkipHookLoaded)
                     OptimizerCache.ActiveOwnWeaponDrawAlpha = targetVis * 0.01f;
             }
             else if (OptimizerCache.ActiveOwnWeaponDrawAlpha < 0.999f)
@@ -655,11 +677,21 @@ namespace UltraOptimizer.Globals
                 RestoreOwnWeaponDrawState(null);
             }
 
+            _lastExtrasWhoAmI = projectile.whoAmI;
+            _lastExtrasFrameId = _projDrawFrameId;
+            _lastExtrasTargetVis = targetVis;
+            _lastExtrasFriendlyExempt = friendlyExempt;
             return true;
         }
 
         public override bool PreDraw(Projectile projectile, ref Color lightColor)
         {
+            // Consume single-slot handoff from PreDrawExtras immediately so it never applies to any later projectile
+            bool passedExtras = projectile.whoAmI == _lastExtrasWhoAmI && _lastExtrasFrameId == _projDrawFrameId;
+            int extrasTargetVis = _lastExtrasTargetVis;
+            bool extrasFriendlyExempt = _lastExtrasFriendlyExempt;
+            _lastExtrasWhoAmI = -1;
+
             // Zero-work fast exit when culling, density cap, trail trim, own/minion visibility, and MP hide are all inactive
             int friendlyCap = OptimizerCache.ActiveFriendlyProjDensityCap;
             int hostileCap = OptimizerCache.ActiveHostileProjDensityCap;
@@ -682,31 +714,39 @@ namespace UltraOptimizer.Globals
             }
 
             // Fast exit if PreDrawExtras already skipped this projectile on the current draw frame
-            if (WasDrawSkippedThisFrame(projectile.whoAmI))
+            if (!passedExtras && WasDrawSkippedThisFrame(projectile.whoAmI))
                 return false;
 
-            int targetVis = (ownVis < 100 || minionVis < 100)
-                ? GetOwnProjectileVisibility(projectile, ownVis, minionVis)
-                : 100;
-            if (targetVis == 0)
-                return MarkDrawSkipped(projectile);
-
-            // 0. Dedicated multiplayer toggle: hide other players' projectiles (yields visual hide to MobilePerfSuite mpHideAtk when active)
-            if (hideOtherVis && IsHiddenOtherPlayerProjectile(projectile))
-                return MarkDrawSkipped(projectile);
-
-            // 1. Hook-free tight off-screen friendly projectile culling
-            if (!projectile.hostile)
+            int targetVis;
+            if (passedExtras)
             {
-                if (OptimizerCache.ActiveFriendlyProjCull && IsFriendlyOffscreenCulled(projectile))
-                    return MarkDrawSkipped(projectile);
+                targetVis = extrasTargetVis;
             }
-            // 1a. Strictly off-screen hostile projectile draw cull (outside visible viewport; never hides on-screen attacks)
-            else if (OptimizerCache.ActiveHostileProjCull &&
-                IsHostileFarOffscreen(projectile) &&
-                IsHostileTypeFarCullable(projectile))
+            else
             {
-                return MarkDrawSkipped(projectile);
+                targetVis = (ownVis < 100 || minionVis < 100)
+                    ? GetOwnProjectileVisibility(projectile, ownVis, minionVis)
+                    : 100;
+                if (targetVis == 0)
+                    return MarkDrawSkipped(projectile);
+
+                // 0. Dedicated multiplayer toggle: hide other players' projectiles (yields visual hide to MobilePerfSuite mpHideAtk when active)
+                if (hideOtherVis && IsHiddenOtherPlayerProjectile(projectile))
+                    return MarkDrawSkipped(projectile);
+
+                // 1. Hook-free tight off-screen friendly projectile culling
+                if (!projectile.hostile)
+                {
+                    if (OptimizerCache.ActiveFriendlyProjCull && IsFriendlyOffscreenCulled(projectile))
+                        return MarkDrawSkipped(projectile);
+                }
+                // 1a. Strictly off-screen hostile projectile draw cull (outside visible viewport; never hides on-screen attacks)
+                else if (OptimizerCache.ActiveHostileProjCull &&
+                    IsHostileFarOffscreen(projectile) &&
+                    IsHostileTypeFarCullable(projectile))
+                {
+                    return MarkDrawSkipped(projectile);
+                }
             }
 
             // 3. Separate flicker-free Weapon & Boss per-type density caps + total friendly budget.
@@ -719,7 +759,7 @@ namespace UltraOptimizer.Globals
                     uint fid = _projDrawFrameId;
                     if (!projectile.hostile)
                     {
-                        if (friendlyCap > 0 && !IsFriendlyDensityCapExempt(projectile))
+                        if (friendlyCap > 0 && !(passedExtras ? extrasFriendlyExempt : IsFriendlyDensityCapExempt(projectile)))
                         {
                             int drawnForType;
                             if (frames[type] != fid)
@@ -734,11 +774,14 @@ namespace UltraOptimizer.Globals
                                 drawnForType = _projDrawnFriendlyByType[type];
                             }
 
-                            int totalOfType = _projCountTickByType[type] == _projCountGen ? _projFriendlyTotalByType[type] : 0;
-                            if (drawnForType >= friendlyCap ||
-                                (totalOfType > friendlyCap && !ShouldKeepStableSlot(projectile.whoAmI, friendlyCap, totalOfType)))
-                            {
+                            if (drawnForType >= friendlyCap)
                                 return MarkDrawSkipped(projectile);
+
+                            if (!passedExtras)
+                            {
+                                int totalOfType = _projCountTickByType[type] == _projCountGen ? _projFriendlyTotalByType[type] : 0;
+                                if (totalOfType > friendlyCap && !ShouldKeepStableSlot(projectile.whoAmI, friendlyCap, totalOfType))
+                                    return MarkDrawSkipped(projectile);
                             }
 
                             int totalBudget = OptimizerCache.ActiveTotalFriendlyProjBudget;
@@ -789,18 +832,20 @@ namespace UltraOptimizer.Globals
                             drawnForType = _projDrawnHostileByType[type];
                         }
 
-                        Player lp = Main.LocalPlayer;
-                        bool nearPlayer = lp != null && lp.active &&
-                            Vector2.DistanceSquared(projectile.Center, lp.Center) <= HostileDensityNearProtectSq;
-
-                        if (!nearPlayer)
+                        bool capExceeded = drawnForType >= hostileCap;
+                        if (!capExceeded && !passedExtras)
                         {
                             int totalOfType = _projCountTickByType[type] == _projCountGen ? _projHostileTotalByType[type] : 0;
-                            if (drawnForType >= hostileCap ||
-                                (totalOfType > hostileCap && !ShouldKeepStableSlot(projectile.whoAmI, hostileCap, totalOfType)))
-                            {
+                            capExceeded = totalOfType > hostileCap && !ShouldKeepStableSlot(projectile.whoAmI, hostileCap, totalOfType);
+                        }
+
+                        if (capExceeded)
+                        {
+                            Player lp = Main.LocalPlayer;
+                            bool nearPlayer = lp != null && lp.active &&
+                                Vector2.DistanceSquared(projectile.Center, lp.Center) <= HostileDensityNearProtectSq;
+                            if (!nearPlayer)
                                 return MarkDrawSkipped(projectile);
-                            }
                         }
 
                         _projDrawnHostileByType[type] = drawnForType + 1;
@@ -812,14 +857,14 @@ namespace UltraOptimizer.Globals
             if (targetVis > 0 && targetVis < 100)
             {
                 float scale = targetVis * 0.01f;
-                if (OptimizerCache.OwnWeaponEntityDrawHooksActive)
+                if (OptimizerCache.OwnWeaponEntityDrawHooksActive && OptimizerCache.ProjPostDrawSkipHookLoaded)
                 {
                     // Exact 1x alpha scaling via EntitySpriteDraw hooks (no double/triple lightColor+alpha compounding)
                     OptimizerCache.ActiveOwnWeaponDrawAlpha = scale;
                 }
                 else
                 {
-                    // Fallback if EntitySpriteDraw hooks are unavailable
+                    // Fallback if EntitySpriteDraw or PostDraw restore hooks are unavailable
                     lightColor *= scale;
                     RestoreOwnWeaponDrawState(null);
                     _fadedOwnProjIndex = projectile.whoAmI;

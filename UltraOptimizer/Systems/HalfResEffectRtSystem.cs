@@ -48,6 +48,7 @@ namespace UltraOptimizer.Systems
         private static Hook _endCaptureHook;
         private static bool _attachAttempted;
         private static bool _inHalfResPass;
+        private static bool _faulted;
 
         private static Func<FilterManager, LinkedList<Filter>> _getActiveFilters;
         private static Func<FilterManager, EffectPriority> _getPriorityThreshold;
@@ -186,7 +187,8 @@ namespace UltraOptimizer.Systems
             RenderTarget2D screenTarget2,
             Color clearColor)
         {
-            if (_inHalfResPass ||
+            if (_faulted ||
+                _inHalfResPass ||
                 Main.dedServ ||
                 Main.gameMenu ||
                 !OptimizerCache.ConfigLoaded ||
@@ -248,6 +250,10 @@ namespace UltraOptimizer.Systems
             Action savedPostDraw = null;
             bool detachedPostDraw = false;
             bool succeeded = false;
+            bool sbActive = false;
+            bool origCalled = false;
+            bool origReturned = false;
+            bool fallbackToOrig = false;
             try
             {
                 if (_getOnPostDraw != null && _setOnPostDraw != null)
@@ -269,12 +275,16 @@ namespace UltraOptimizer.Systems
                     SamplerState.LinearClamp,
                     DepthStencilState.None,
                     RasterizerState.CullNone);
+                sbActive = true;
                 sb.Draw(screenTarget1, new Rectangle(0, 0, _halfW, _halfH), Color.White);
                 sb.End();
+                sbActive = false;
                 gd.Textures[0] = null;
 
                 // 2. Run the FilterManager shader chain at half resolution into _halfOut
+                origCalled = true;
                 orig(self, _halfOut, _halfRt1, _halfRt2, clearColor);
+                origReturned = true;
 
                 // 3. Smoothly bilinear-upscale _halfOut -> finalTexture (backbuffer or target) before UI & OnPostDraw
                 gd.SetRenderTarget(finalTexture);
@@ -290,25 +300,35 @@ namespace UltraOptimizer.Systems
                     SamplerState.LinearClamp,
                     DepthStencilState.None,
                     RasterizerState.CullNone);
+                sbActive = true;
                 sb.Draw(_halfOut, new Rectangle(0, 0, outW, outH), Color.White);
                 sb.End();
+                sbActive = false;
                 // Unbind _halfOut from Textures[0] so GLES3/ANGLE never sees an FBO-texture feedback loop next frame
                 gd.Textures[0] = null;
 
                 unchecked { _halfResFramesCount++; }
                 succeeded = true;
             }
-            catch
+            catch (Exception ex)
             {
-                try { sb.End(); } catch { }
+                if (sbActive)
+                {
+                    try { sb.End(); } catch { }
+                    sbActive = false;
+                }
                 try { gd.Textures[0] = null; } catch { }
                 try { gd.SetRenderTarget(finalTexture); } catch { }
-                if (detachedPostDraw)
-                {
-                    try { _setOnPostDraw(self, savedPostDraw); } catch { }
-                    detachedPostDraw = false;
-                }
-                orig(self, finalTexture, screenTarget1, screenTarget2, clearColor);
+
+                // Never swallow exceptions thrown by orig itself, and never double-invoke orig after it ran
+                if (origCalled && !origReturned)
+                    throw;
+
+                _faulted = true;
+                PatchHealthRegistry.RecordRuntimeTrip("Core.HalfResEffects", "Terraria", ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
+                DisposeHalfTargets();
+                fallbackToOrig = !origCalled;
             }
             finally
             {
@@ -317,6 +337,12 @@ namespace UltraOptimizer.Systems
                     try { _setOnPostDraw(self, savedPostDraw); } catch { }
                 }
                 _inHalfResPass = false;
+            }
+
+            if (fallbackToOrig)
+            {
+                orig(self, finalTexture, screenTarget1, screenTarget2, clearColor);
+                return;
             }
 
             // Invoke deferred OnPostDraw now that finalTexture (native resolution) is active
@@ -408,6 +434,7 @@ namespace UltraOptimizer.Systems
             _setOnPostDraw = null;
             _attachAttempted = false;
             _inHalfResPass = false;
+            _faulted = false;
             _lastUsedTick = 0u;
             _halfResFramesCount = 0u;
             DisposeHalfTargets();

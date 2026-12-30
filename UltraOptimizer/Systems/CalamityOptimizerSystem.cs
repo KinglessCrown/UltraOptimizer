@@ -1024,14 +1024,14 @@ namespace UltraOptimizer.Systems
             {
                 try
                 {
-                    // 1. Off-screen pre-spawn culling (~75% of SCal's huge arena perimeter is off-screen)
-                    if (OptimizerCache.CullOffscreenCalamityParticles)
+                    // 1. Zoom-aware off-screen pre-spawn culling (~75% of SCal's huge arena perimeter is off-screen)
+                    if (OptimizerCache.CullOffscreenCalamityParticles &&
+                        OptimizerCache.HostileProjMaxX > OptimizerCache.HostileProjMinX)
                     {
-                        float margin = 240f;
-                        if (position.X < Main.screenPosition.X - margin ||
-                            position.X > Main.screenPosition.X + Main.screenWidth + margin ||
-                            position.Y < Main.screenPosition.Y - margin ||
-                            position.Y > Main.screenPosition.Y + Main.screenHeight + margin)
+                        if (position.X < OptimizerCache.HostileProjMinX ||
+                            position.X > OptimizerCache.HostileProjMaxX ||
+                            position.Y < OptimizerCache.HostileProjMinY ||
+                            position.Y > OptimizerCache.HostileProjMaxY)
                         {
                             return _dummyParticle;
                         }

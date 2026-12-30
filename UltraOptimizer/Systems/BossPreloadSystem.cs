@@ -325,7 +325,8 @@ namespace UltraOptimizer.Systems
                     TryWarmSingleEffectSafe(eff);
                 }
             }
-            else if (_effectQueue.Count == 0 && _warmupRt != null)
+
+            if (_effectQueue.Count == 0 && _warmupRt != null)
             {
                 // Release the 4x4 warmup RT once all queued shaders are warmed
                 DisposeWarmupRt();

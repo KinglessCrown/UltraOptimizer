@@ -493,9 +493,15 @@ namespace UltraOptimizer.Systems
                     if (rt != null && !rt.IsDisposed && gd != null)
                     {
                         RenderTargetBinding[] prev = gd.GetRenderTargets();
-                        gd.SetRenderTarget(rt);
-                        gd.Clear(Color.Transparent);
-                        gd.SetRenderTargets(prev);
+                        try
+                        {
+                            gd.SetRenderTarget(rt);
+                            gd.Clear(Color.Transparent);
+                        }
+                        finally
+                        {
+                            try { gd.SetRenderTargets(prev); } catch { }
+                        }
                     }
                 }
 

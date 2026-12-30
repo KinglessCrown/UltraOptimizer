@@ -275,7 +275,7 @@ namespace UltraOptimizer.Systems
 
         public override void ModifyTransformMatrix(ref SpriteViewMatrix Transform)
         {
-            if (Main.dedServ || Main.gameMenu || (!_lightTilesHookAttached && OptimizerCache.BossRenderTargetCadence == BossRtCadenceMode.Off))
+            if (Main.dedServ || Main.gameMenu)
                 return;
 
             if (Main.screenWidth != _lastScreenW || Main.screenHeight != _lastScreenH)

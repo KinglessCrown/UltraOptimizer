@@ -657,7 +657,7 @@ namespace UltraOptimizer.Systems
                                 }
                             }
                             if (hasSpawnTracker)
-                                _highWaterDustLimit = lastActive + 1;
+                                _highWaterDustLimit = lastActive >= 0 ? Math.Min(Main.maxDust, lastActive + 65) : 64;
                         }
                     }
                 }
@@ -714,7 +714,7 @@ namespace UltraOptimizer.Systems
                         }
                         _activeDustCount = kept;
                         if (hasSpawnTracker)
-                            _highWaterDustLimit = lastActive + 1;
+                            _highWaterDustLimit = lastActive >= 0 ? Math.Min(Main.maxDust, lastActive + 65) : 64;
                     }
                 }
                 return;
@@ -770,7 +770,7 @@ namespace UltraOptimizer.Systems
 
             _activeDustCount = count;
             if (hasSpawnTracker)
-                _highWaterDustLimit = lastActiveIdx + 1;
+                _highWaterDustLimit = lastActiveIdx >= 0 ? Math.Min(Main.maxDust, lastActiveIdx + 65) : 64;
             _lastDustRecountTick = tick;
         }
 
