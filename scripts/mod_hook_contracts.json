@@ -1,0 +1,2074 @@
+{
+  "schemaVersion": 1,
+  "mods": [
+    {
+      "modName": "FargowiltasSouls",
+      "displayName": "Fargo's Souls Mod",
+      "workshopId": "2815540735",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Fargo.DirectTrails",
+          "sourceFile": "UltraOptimizer/Systems/FargoSoulsOptimizerSystem.cs",
+          "optional": false,
+          "description": "Direct GPU trail renderer + Eridanus/FlameField target hooks",
+          "checks": [
+            {
+              "type": "FargowiltasSouls.FargoSoulsUtil",
+              "methods": [
+                {
+                  "name": "RenderTrail",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Microsoft.Xna.Framework.Vector2[]",
+                    "System.Func`2<System.Single,System.Single>",
+                    "System.Func`2<System.Single,Microsoft.Xna.Framework.Color>",
+                    "Microsoft.Xna.Framework.Vector2",
+                    "Microsoft.Xna.Framework.Graphics.Effect",
+                    "System.Int32",
+                    "Microsoft.Xna.Framework.Graphics.BlendState"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Renderers.EridanusDeathrayRenderer",
+              "methods": [
+                {
+                  "name": "PrepareDeathrayTarget",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": ["Microsoft.Xna.Framework.GameTime"]
+                }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Renderers.FlameFieldRenderer",
+              "methods": [
+                {
+                  "name": "PrepareTarget",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": ["Microsoft.Xna.Framework.GameTime"]
+                }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Primitives.TriangleStripBuilder",
+              "methods": [
+                {
+                  "name": "BuildStripPooled",
+                  "isStatic": true,
+                  "returnType": "FargowiltasSouls.Common.Graphics.Primitives.PooledPrimitiveMesh",
+                  "params": [
+                    "System.Collections.Generic.IReadOnlyList`1<Microsoft.Xna.Framework.Vector3>",
+                    "System.Func`2<System.Single,System.Single>",
+                    "System.Func`2<System.Single,Microsoft.Xna.Framework.Color>",
+                    "FargowiltasSouls.Common.Graphics.Primitives.PrimitiveMeshCache",
+                    "System.Func`2<System.Single,System.Single>",
+                    "System.Nullable`1<Microsoft.Xna.Framework.Vector3>",
+                    "System.Int32",
+                    "FargowiltasSouls.Common.Graphics.Primitives.StripCapStyle",
+                    "FargowiltasSouls.Common.Graphics.Primitives.StripCapStyle",
+                    "System.Int32",
+                    "FargowiltasSouls.Common.Graphics.Primitives.StripJoinStyle",
+                    "System.Boolean",
+                    "FargowiltasSouls.Common.Graphics.Primitives.StripCurveType",
+                    "FargowiltasSouls.Common.Graphics.Primitives.StripWidthAttenuation"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Primitives.PrimitiveMeshCache",
+              "properties": [
+                { "name": "Shared", "hasGetter": true }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Primitives.PooledPrimitiveMesh",
+              "properties": [
+                { "name": "View", "hasGetter": true }
+              ],
+              "methods": [
+                { "name": "Dispose", "isStatic": false, "params": [] }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Primitives.SanePrimitiveRenderer",
+              "methods": [
+                {
+                  "name": "DrawMesh",
+                  "isStatic": true,
+                  "params": [
+                    "Microsoft.Xna.Framework.Matrix&",
+                    "Microsoft.Xna.Framework.Matrix&",
+                    "Microsoft.Xna.Framework.Matrix&",
+                    "FargowiltasSouls.Common.Graphics.Primitives.PrimitiveMeshView&",
+                    "Microsoft.Xna.Framework.Graphics.Effect",
+                    "System.String",
+                    "Microsoft.Xna.Framework.Graphics.RasterizerState",
+                    "Microsoft.Xna.Framework.Graphics.DepthStencilState",
+                    "Microsoft.Xna.Framework.Graphics.BlendState"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Fargo.GlobalParticleSystem",
+          "sourceFile": "UltraOptimizer/Systems/FargoSoulsOptimizerSystem.cs",
+          "optional": false,
+          "description": "GlobalParticleSystem spawn/target/draw/update hooks",
+          "checks": [
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Particles.ParticleCore.GlobalParticleSystem",
+              "fields": [
+                { "name": "RegularParticleRenderersByLayer", "isStatic": true },
+                { "name": "PixelatedParticleRenderersByLayer", "isStatic": true },
+                { "name": "totalActiveParticleCount", "isStatic": true, "fieldType": "System.Int32" }
+              ],
+              "methods": [
+                {
+                  "name": "AddParticleToSystem",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Terraria.Graphics.Renderers.IParticle",
+                    "FargowiltasSouls.Common.Graphics.Layering.DrawLayer",
+                    "System.Boolean"
+                  ]
+                },
+                {
+                  "name": "PrepareTargets",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": []
+                },
+                {
+                  "name": "DrawParticlesToTargets",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "System.Boolean"]
+                },
+                {
+                  "name": "DrawTargetAtLayer",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "FargowiltasSouls.Common.Graphics.Layering.DrawLayer",
+                    "Microsoft.Xna.Framework.Graphics.SpriteBatch",
+                    "System.Boolean"
+                  ]
+                },
+                {
+                  "name": "DrawTargets",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": ["FargowiltasSouls.Common.Graphics.Layering.DrawLayer"]
+                },
+                {
+                  "name": "UpdateParticleSystems",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": ["Terraria.On_Main+orig_UpdateParticleSystems", "Terraria.Main"]
+                }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Particles.ParticleCore.BaseParticle",
+              "fields": [
+                { "name": "Position", "isStatic": false, "fieldType": "Microsoft.Xna.Framework.Vector2" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Fargo.MetaballSystem",
+          "sourceFile": "UltraOptimizer/Systems/FargoSoulsOptimizerSystem.cs",
+          "optional": false,
+          "description": "MetaballSystem idle skips + MutantEye/Cosmos metaball spawn hooks",
+          "checks": [
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Metaballs.MetaballSystem",
+              "fields": [
+                { "name": "metaballs", "isStatic": true }
+              ],
+              "methods": [
+                { "name": "PreUpdateEntities", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] },
+                { "name": "PrepareMetaballs", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] },
+                { "name": "DrawMetaballs", "isStatic": true, "returnType": "System.Void", "params": ["FargowiltasSouls.Common.Graphics.Layering.DrawLayer"] }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Metaballs.Metaball",
+              "properties": [
+                { "name": "ShouldRender", "hasGetter": true, "propertyType": "System.Boolean" }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Metaballs.MutantEyeMetaballParticle",
+              "properties": [{ "name": "MutantEyeMetaball", "hasGetter": true }],
+              "methods": [
+                {
+                  "name": "SpawnParticle",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": ["Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector2", "System.Single", "System.Single"]
+                }
+              ]
+            },
+            {
+              "type": "FargowiltasSouls.Common.Graphics.Metaballs.CosmosMetaballParticle",
+              "properties": [{ "name": "CosmosMetaball", "hasGetter": true }],
+              "methods": [
+                {
+                  "name": "SpawnParticle",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": ["Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector2", "System.Single", "System.Single", "System.Single"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Fargo.DrawAtLayerSystem",
+          "sourceFile": "UltraOptimizer/Systems/FargoSoulsOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            { "type": "FargowiltasSouls.Common.Graphics.Layering.DrawAtLayerSystem" },
+            { "type": "FargowiltasSouls.Common.Graphics.Layering.DrawLayer" }
+          ]
+        },
+        {
+          "id": "Fargo.ClientConfig",
+          "sourceFile": "UltraOptimizer/Systems/FargoSoulsOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            { "type": "FargowiltasSouls.Core.ClientConfig" }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "Daybreak",
+      "displayName": "DAYBREAK",
+      "workshopId": "3478363753",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Daybreak.SpriteBatchSnapshot",
+          "sourceFile": "UltraOptimizer/Systems/FargoSoulsOptimizerSystem.cs",
+          "optional": false,
+          "description": "SpriteBatchSnapshotExtensions End/Begin across Daybreak v2 and v3 split rendering assembly",
+          "anyOf": [
+            {
+              "label": "Daybreak v2 (Daybreak.Common.Rendering)",
+              "checks": [
+                {
+                  "type": "Daybreak.Common.Rendering.SpriteBatchSnapshotExtensions",
+                  "methods": [
+                    { "name": "End", "isStatic": true, "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Daybreak.Common.Rendering.SpriteBatchSnapshot&"] },
+                    { "name": "Begin", "isStatic": true, "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Daybreak.Common.Rendering.SpriteBatchSnapshot&"] }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "Daybreak v3 (Daybreak.Rendering.V1)",
+              "checks": [
+                {
+                  "type": "Daybreak.Rendering.V1.SpriteBatchSnapshotExtensions",
+                  "methods": [
+                    { "name": "End", "isStatic": true, "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Daybreak.Rendering.V1.SpriteBatchSnapshot&"] },
+                    { "name": "Begin", "isStatic": true, "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Daybreak.Rendering.V1.SpriteBatchSnapshot&"] }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Daybreak.ScreenFilterRenderer",
+          "sourceFile": "UltraOptimizer/Systems/SpiritAndFargoMutantOptimizerSystem.cs",
+          "optional": true,
+          "checks": [
+            {
+              "typeScan": {
+                "nameContains": "ScreenFilterRenderer",
+                "methodName": "RequiresScreenTarget",
+                "paramCount": 0,
+                "returnType": "System.Boolean",
+                "fieldName": "FILTERS_BY_PRIORITY",
+                "minMatches": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "Daybreak.RenderLayerRenderer",
+          "sourceFile": "UltraOptimizer/Systems/SpiritAndFargoMutantOptimizerSystem.cs",
+          "optional": true,
+          "checks": [
+            {
+              "typeScan": {
+                "nameContains": "RenderLayerRenderer",
+                "methodName": "Draw_RenderLayers",
+                "paramCount": 5,
+                "returnType": "System.Void",
+                "fieldName": "LAYERS",
+                "minMatches": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "Daybreak.ItemTextureRenderer",
+          "sourceFile": "UltraOptimizer/Systems/SpiritAndFargoMutantOptimizerSystem.cs",
+          "optional": true,
+          "checks": [
+            {
+              "type": "Daybreak.Rendering.Buffers.Entities.V1.ItemTextureRenderer",
+              "fields": [{ "name": "render_targets", "isStatic": true }],
+              "methods": [{ "name": "PopulateTargets", "isStatic": true, "returnType": "System.Void", "params": [] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "Fargowiltas",
+      "displayName": "Fargo's Mutant Mod",
+      "workshopId": "2570931073",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Fargowiltas.EnchantedTrees",
+          "sourceFile": "UltraOptimizer/Systems/SpiritAndFargoMutantOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "Fargowiltas.Content.Items.Tiles.EnchantedTreeSheet",
+              "fields": [{ "name": "EnchantedTrees", "isStatic": true }]
+            },
+            {
+              "type": "Fargowiltas.Content.Items.Tiles.EnchantedTreeTileEntity",
+              "fields": [{ "name": "Fruits", "isStatic": false }],
+              "methods": [{ "name": "DrawEnchantedTrees", "isStatic": true, "returnType": "System.Void", "params": [] }]
+            }
+          ]
+        },
+        {
+          "id": "Fargowiltas.FargoBuffOverlay",
+          "sourceFile": "UltraOptimizer/Systems/SpiritAndFargoMutantOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "Fargowiltas.Common.Systems.Collections.FargoBuffSets",
+              "fields": [{ "name": "BuffDisplayBlacklist", "isStatic": true, "fieldType": "System.Boolean[]" }]
+            },
+            {
+              "type": "Fargowiltas.Content.UI.FargoBuffOverlay",
+              "methods": [{ "name": "ShouldDraw", "isStatic": true, "returnType": "System.Boolean", "params": ["Terraria.Player"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "InnoVault",
+      "displayName": "InnoVault",
+      "workshopId": "3338554501",
+      "githubReleaseRepo": "hocha113/InnoVault",
+      "patches": [
+        {
+          "id": "InnoVault.RenderHandle",
+          "sourceFile": "UltraOptimizer/Systems/InnoVaultOptimizerSystem.cs",
+          "optional": false,
+          "description": "Supports both v1.9.101 2-arg DrawBatch and v1.9.106+ 6-arg DrawBatch",
+          "checks": [
+            {
+              "type": "InnoVault.RenderHandles.RenderHandle",
+              "properties": [{ "name": "Instances", "hasGetter": true }],
+              "fields": [
+                { "name": "ignoreBug", "isStatic": false, "fieldType": "System.Int32" },
+                { "name": "errorCount", "isStatic": false, "fieldType": "System.Int32" }
+              ]
+            },
+            {
+              "type": "InnoVault.RenderHandles.RenderHandleLoader",
+              "properties": [{ "name": "ScreenSwap", "hasGetter": true }],
+              "methods": [
+                { "name": "EnsureScreenSwap", "isStatic": true, "returnType": "System.Void", "params": [] },
+                {
+                  "name": "FilterManager_EndCapture",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Terraria.Graphics.Effects.On_FilterManager+orig_EndCapture",
+                    "Terraria.Graphics.Effects.FilterManager",
+                    "Microsoft.Xna.Framework.Graphics.RenderTarget2D",
+                    "Microsoft.Xna.Framework.Graphics.RenderTarget2D",
+                    "Microsoft.Xna.Framework.Graphics.RenderTarget2D",
+                    "Microsoft.Xna.Framework.Color"
+                  ]
+                }
+              ]
+            }
+          ],
+          "anyOf": [
+            {
+              "label": "v1.9.101 legacy 2-arg DrawBatch",
+              "checks": [
+                {
+                  "type": "InnoVault.RenderHandles.RenderHandleLoader",
+                  "methods": [
+                    {
+                      "name": "DrawBatch",
+                      "isStatic": true,
+                      "returnType": "System.Void",
+                      "params": ["System.String", "System.Action`1<InnoVault.RenderHandles.RenderHandle>"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "v1.9.106+ 6-arg DrawBatch",
+              "checks": [
+                {
+                  "type": "InnoVault.RenderHandles.RenderHandleLoader",
+                  "methods": [
+                    {
+                      "name": "DrawBatch",
+                      "isStatic": true,
+                      "returnType": "System.Void",
+                      "params": [
+                        "System.String",
+                        "System.Boolean",
+                        "*",
+                        "System.Collections.Generic.List`1<InnoVault.RenderHandles.RenderHandle>",
+                        "System.Boolean",
+                        "System.Action`1<InnoVault.RenderHandles.RenderHandle>"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "InnoVault.TileFlush",
+          "sourceFile": "UltraOptimizer/Systems/InnoVaultOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "InnoVault.GameSystem.TileRebuildLoader",
+              "fields": [{ "name": "HookPreTileDraw", "isStatic": true }],
+              "methods": [
+                {
+                  "name": "On_TileDrawing_DrawHook",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": ["Terraria.On_Main+orig_DoDraw_WallsAndBlacks", "Terraria.Main"]
+                }
+              ]
+            },
+            {
+              "type": "InnoVault.TileProcessors.TileProcessorLoader",
+              "methods": [{ "name": "CanRunByWorld", "isStatic": true, "returnType": "System.Boolean", "params": [] }]
+            }
+          ]
+        },
+        {
+          "id": "InnoVault.PrtGateAndTrim",
+          "sourceFile": "UltraOptimizer/Systems/InnoVaultOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "InnoVault.PRT.PRTLoader",
+              "fields": [{ "name": "PRT_InGame_World_Inds", "isStatic": true }]
+            },
+            {
+              "type": "InnoVault.PRT.BasePRT",
+              "fields": [{ "name": "active", "isStatic": false, "fieldType": "System.Boolean" }]
+            }
+          ],
+          "anyOf": [
+            {
+              "label": "AddParticle(BasePRT)",
+              "checks": [
+                {
+                  "type": "InnoVault.PRT.PRTLoader",
+                  "methods": [{ "name": "AddParticle", "isStatic": true, "returnType": "System.Void", "params": ["*"] }]
+                }
+              ]
+            },
+            {
+              "label": "AddParticle(BasePRT, bool)",
+              "checks": [
+                {
+                  "type": "InnoVault.PRT.PRTLoader",
+                  "methods": [{ "name": "AddParticle", "isStatic": true, "returnType": "System.Void", "params": ["*", "System.Boolean"] }]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "InnoVault.BaseHeldProj",
+          "sourceFile": "UltraOptimizer/Systems/CalamityOverhaulOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            { "type": "InnoVault.GameContent.BaseEntity.BaseHeldProj" }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "CalamityMod",
+      "displayName": "Calamity Mod",
+      "workshopId": "2824688072",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Calamity.GeneralParticleHandler",
+          "sourceFile": "UltraOptimizer/Systems/CalamityOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityMod.Particles.GeneralParticleHandler",
+              "fields": [{ "name": "activeParticles", "isStatic": true }],
+              "methods": [
+                { "name": "DrawParticleCollectionsAtSpecificLayer", "isStatic": true, "returnType": "System.Void", "params": ["CalamityMod.Enums.GeneralDrawLayer"] }
+              ]
+            },
+            {
+              "type": "CalamityMod.Particles.Particle",
+              "methods": [{ "name": "Kill", "isStatic": false, "params": [] }]
+            }
+          ],
+          "anyOf": [
+            {
+              "label": "v2.2.4+ 3-arg SpawnParticle",
+              "checks": [
+                {
+                  "type": "CalamityMod.Particles.GeneralParticleHandler",
+                  "methods": [
+                    {
+                      "name": "SpawnParticle",
+                      "isStatic": true,
+                      "returnType": "System.Void",
+                      "params": ["CalamityMod.Particles.Particle", "System.Boolean", "System.Nullable`1<CalamityMod.Enums.GeneralDrawLayer>"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "legacy 1-arg SpawnParticle",
+              "checks": [
+                {
+                  "type": "CalamityMod.Particles.GeneralParticleHandler",
+                  "methods": [
+                    {
+                      "name": "SpawnParticle",
+                      "isStatic": true,
+                      "returnType": "System.Void",
+                      "params": ["CalamityMod.Particles.Particle"]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Calamity.MetaballManager",
+          "sourceFile": "UltraOptimizer/Systems/CalamityRenderTargetSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityMod.Graphics.Metaballs.MetaballManager",
+              "fields": [{ "name": "metaballs", "isStatic": true }],
+              "methods": [
+                { "name": "DrawMetaballs", "isStatic": true, "returnType": "System.Void", "params": ["CalamityMod.Enums.GeneralDrawLayer"] },
+                { "name": "PostUpdateEverything", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "CalamityMod.Graphics.Metaballs.Metaball",
+              "properties": [
+                { "name": "AnythingToDraw", "hasGetter": true, "propertyType": "System.Boolean" },
+                { "name": "IgnoreFPS", "hasGetter": true, "propertyType": "System.Boolean" }
+              ]
+            }
+          ],
+          "anyOf": [
+            {
+              "label": "PrepareMetaballTargets() static",
+              "checks": [{ "type": "CalamityMod.Graphics.Metaballs.MetaballManager", "methods": [{ "name": "PrepareMetaballTargets", "isStatic": true, "returnType": "System.Void", "params": [] }] }]
+            },
+            {
+              "label": "PrepareMetaballTargets(GraphicsDevice/SpriteBatch/GameTime) static",
+              "checks": [{ "type": "CalamityMod.Graphics.Metaballs.MetaballManager", "methods": [{ "name": "PrepareMetaballTargets", "isStatic": true, "returnType": "System.Void", "paramCount": 1 }] }]
+            },
+            {
+              "label": "PrepareMetaballTargets() instance",
+              "checks": [{ "type": "CalamityMod.Graphics.Metaballs.MetaballManager", "methods": [{ "name": "PrepareMetaballTargets", "isStatic": false, "returnType": "System.Void", "params": [] }] }]
+            }
+          ]
+        },
+        {
+          "id": "Calamity.ScalArenaMetaball",
+          "sourceFile": "UltraOptimizer/Systems/CalamityOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityMod.Graphics.Metaballs.ScalArenaMetaball",
+              "methods": [
+                {
+                  "name": "SpawnParticle",
+                  "isStatic": true,
+                  "params": ["Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector2", "System.Single"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Calamity.PixelationManager",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEngineOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityMod.Systems.Graphic.PixelationSystem.PixelationManager",
+              "methods": [
+                { "name": "PrepareTargets", "isStatic": true, "returnType": "System.Void", "params": [] },
+                {
+                  "name": "DrawCollectionsToTarget",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "System.Collections.Generic.Dictionary`2<Microsoft.Xna.Framework.Graphics.BlendState,CalamityMod.Utilities.Daybreak.Buffers.RenderTargetLease>",
+                    "Microsoft.Xna.Framework.Matrix",
+                    "System.Collections.Generic.List`1<CalamityMod.Systems.Graphic.PixelationSystem.PixelatedDrawer>"
+                  ]
+                },
+                { "name": "DrawPixelatedTargets", "isStatic": true, "returnType": "System.Void", "params": ["CalamityMod.Enums.GeneralDrawLayer"] }
+              ],
+              "fields": [
+                { "name": "PixelTargets_BeforeAllTiles", "isStatic": true },
+                { "name": "PixelTargets_AfterEverything", "isStatic": true }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Calamity.LavaRtCache",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEngineOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityMod.Systems.Graphic.LiquidSystem.ModLavaStyleSystem",
+              "fields": [
+                { "name": "LavaAlpha", "isStatic": true, "fieldType": "System.Single[]" },
+                { "name": "Textures", "isStatic": true }
+              ],
+              "properties": [
+                { "name": "LavaRT", "hasGetter": true },
+                { "name": "LavaBlockRT", "hasGetter": true },
+                { "name": "LavaSlopeRT", "hasGetter": true },
+                { "name": "LavaWaterfallRT", "hasGetter": true }
+              ],
+              "methods": [
+                { "name": "UpdateRT", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.GameTime"] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Calamity.RendererManager",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEngineOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityMod.Graphics.Renderers.RendererManager",
+              "properties": [{ "name": "Renderers", "hasGetter": true }],
+              "methods": [{ "name": "DrawRendererAtLayer", "isStatic": true, "returnType": "System.Void", "params": ["CalamityMod.Enums.GeneralDrawLayer"] }]
+            },
+            {
+              "type": "CalamityMod.Graphics.Renderers.BaseRenderer",
+              "properties": [
+                { "name": "ShouldDraw", "hasGetter": true, "propertyType": "System.Boolean" },
+                { "name": "Layer", "hasGetter": true }
+              ]
+            },
+            {
+              "type": "CalamityMod.Graphics.Renderers.CalamityRenderers.DyeableShadersRenderer",
+              "fields": [{ "name": "RenderersToDrawThisFrame", "isStatic": true }],
+              "methods": [{ "name": "get_ShouldDraw", "isStatic": false, "declaredOnly": true, "returnType": "System.Boolean", "params": [] }]
+            }
+          ]
+        },
+        {
+          "id": "Calamity.EngineIdleAndMath",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEngineOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityMod.CalamityUtils",
+              "methods": [
+                { "name": "ClosestNPCAt", "isStatic": true, "returnType": "Terraria.NPC", "params": ["Microsoft.Xna.Framework.Vector2", "System.Single", "System.Boolean", "System.Boolean"] },
+                { "name": "CountProjectiles", "isStatic": true, "returnType": "System.Int32", "params": ["System.Int32"] },
+                { "name": "CountHookProj", "isStatic": true, "returnType": "System.Int32", "params": [] },
+                { "name": "DrawAfterimagesCentered", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.Projectile", "System.Int32", "Microsoft.Xna.Framework.Color", "System.Int32", "Microsoft.Xna.Framework.Graphics.Texture2D", "System.Boolean", "System.Boolean", "System.Int32"] },
+                { "name": "DrawAfterimagesFromEdge", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.Projectile", "System.Int32", "Microsoft.Xna.Framework.Color", "Microsoft.Xna.Framework.Graphics.Texture2D"] }
+              ]
+            },
+            {
+              "type": "CalamityMod.Systems.Graphic.DoGVisualsManager",
+              "methods": [
+                { "name": "get_ShouldDrawToForegroundTarget", "isStatic": true, "returnType": "System.Boolean", "params": [] },
+                { "name": "PrepareTargets", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "CalamityMod.NPCs.CalamityDrawParameterNPC",
+              "methods": [{ "name": "ShouldDrawMiracleBlight", "isStatic": true, "returnType": "System.Boolean", "params": ["Terraria.NPC"] }]
+            },
+            {
+              "type": "CalamityMod.Physics.RopeManagerSystem",
+              "fields": [{ "name": "ActivityBitChunks", "isStatic": false, "fieldType": "System.UInt64[]" }],
+              "methods": [{ "name": "PostUpdateWorld", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "CalamityMod.Particles.BaseParticleSet",
+              "fields": [{ "name": "Particles", "isStatic": false }],
+              "methods": [
+                { "name": "DrawSet", "isStatic": false, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2"] },
+                { "name": "Update", "isStatic": false, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "CalamityMod.Tiles.SunkenSea.SeaPrismShaderDrawing",
+              "methods": [
+                { "name": "DrawSeaPrismsAndCrystals", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawTiles", "Terraria.Main", "System.Boolean", "System.Boolean", "System.Boolean", "System.Int32"] },
+                { "name": "DrawSeaPrismWalls", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawWalls", "Terraria.Main"] }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "CalamityOverhaul",
+      "displayName": "Calamity Overhaul",
+      "workshopId": "3161388997",
+      "githubReleaseRepo": "hocha113/CalamityOverhaul",
+      "patches": [
+        {
+          "id": "CalamityOverhaul.ClientConfig",
+          "sourceFile": "UltraOptimizer/Systems/CalamityOverhaulOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            { "type": "CalamityOverhaul.Common.CWRClientConfig" }
+          ]
+        },
+        {
+          "id": "CalamityOverhaul.CollectDrawablesAndWarp",
+          "sourceFile": "UltraOptimizer/Systems/CalamityOverhaulOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityOverhaul.Content.Renders.ProjectileLayerRender",
+              "methods": [{ "name": "CollectDrawables", "isStatic": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "CalamityOverhaul.Content.Renders.WarpEffectRender",
+              "methods": [
+                { "name": "CollectDrawables", "isStatic": true, "returnType": "System.Void", "params": [] },
+                {
+                  "name": "ProcessWarpSets",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Microsoft.Xna.Framework.Graphics.GraphicsDevice",
+                    "Microsoft.Xna.Framework.Graphics.RenderTarget2D",
+                    "System.Collections.Generic.List`1<CalamityOverhaul.Common.IWarpDrawable>",
+                    "System.Boolean"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "CalamityOverhaul.Common.IWarpDrawable",
+              "methods": [
+                { "name": "CanDrawCustom", "isStatic": false, "returnType": "System.Boolean", "params": [] },
+                { "name": "DrawCustom", "isStatic": false, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch"] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "CalamityOverhaul.HeatHazeAndBrutalBossFx",
+          "sourceFile": "UltraOptimizer/Systems/CalamityOverhaulOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityOverhaul.Content.Industrials.Generator.Thermal.ThermalHeatHazeRender",
+              "methods": [{ "name": "EndCaptureDraw", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Microsoft.Xna.Framework.Graphics.GraphicsDevice", "Microsoft.Xna.Framework.Graphics.RenderTarget2D"] }]
+            },
+            {
+              "type": "CalamityOverhaul.Content.Renders.PrimeScreenEffectRender",
+              "methods": [{ "name": "EndCaptureDraw", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Microsoft.Xna.Framework.Graphics.GraphicsDevice", "Microsoft.Xna.Framework.Graphics.RenderTarget2D"] }]
+            },
+            {
+              "type": "CalamityOverhaul.Content.NPCs.BrutalNPCs.BrutalSkeletronPrime.Core.PrimeScreenEffects",
+              "methods": [{ "name": "Update", "isStatic": true, "returnType": "System.Void", "params": [] }]
+            }
+          ]
+        },
+        {
+          "id": "CalamityOverhaul.CustomBossAndSwordGuards",
+          "sourceFile": "UltraOptimizer/Systems/CalamityOverhaulOptimizerSystem.cs",
+          "optional": true,
+          "checks": [
+            {
+              "type": "CalamityOverhaul.Content.NPCs.BrutalNPCs.BrutalKingSlime.Rendering.KingSlimeEngulfRender",
+              "methods": [{ "name": "DrawAfterPlayers", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Microsoft.Xna.Framework.Graphics.GraphicsDevice", "Microsoft.Xna.Framework.Graphics.RenderTarget2D"] }]
+            },
+            {
+              "type": "CalamityOverhaul.Content.Items.Modifys.RTerraBlades.RTerraBladeHeld",
+              "methods": [
+                { "name": "HandleParticles", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["System.Single"] },
+                { "name": "SpawnHitBurst", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector2", "System.Single", "System.Single"] }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "Luminance",
+      "displayName": "Luminance",
+      "workshopId": "3222493606",
+      "githubReleaseRepo": "LucilleKarma/Luminance",
+      "patches": [
+        {
+          "id": "Luminance.ParticleAndMetaball",
+          "sourceFile": "UltraOptimizer/Systems/LuminanceAndWotgOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "Luminance.Core.Graphics.ParticleManager",
+              "fields": [
+                { "name": "ActiveParticles", "isStatic": true },
+                { "name": "DrawCollectionsByBlendState", "isStatic": true }
+              ],
+              "methods": [
+                { "name": "PostUpdateDusts", "isStatic": false, "returnType": "System.Void", "params": [] },
+                { "name": "DrawParticles", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawDust", "Terraria.Main"] }
+              ]
+            },
+            {
+              "type": "Luminance.Core.Graphics.Particle",
+              "fields": [
+                { "name": "Position", "isStatic": false, "fieldType": "Microsoft.Xna.Framework.Vector2" },
+                { "name": "Time", "isStatic": false, "fieldType": "System.Int32" },
+                { "name": "Lifetime", "isStatic": false, "fieldType": "System.Int32" }
+              ],
+              "methods": [
+                { "name": "Spawn", "isStatic": false, "returnType": "Luminance.Core.Graphics.Particle", "params": [] }
+              ]
+            },
+            {
+              "type": "Luminance.Core.Graphics.MetaballManager",
+              "fields": [{ "name": "MetaballTypes", "isStatic": true }],
+              "methods": [{ "name": "PrepareMetaballTargets", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "Luminance.Core.Graphics.MetaballType",
+              "fields": [{ "name": "Particles", "isStatic": false }],
+              "properties": [
+                { "name": "ShouldRender", "hasGetter": true, "propertyType": "System.Boolean" },
+                { "name": "DrawnManually", "hasGetter": true, "propertyType": "System.Boolean" }
+              ],
+              "methods": [{ "name": "ClearInstances", "isStatic": false, "returnType": "System.Void", "params": [] }]
+            }
+          ]
+        },
+        {
+          "id": "Luminance.ShaderAndPixelation",
+          "sourceFile": "UltraOptimizer/Systems/LuminanceIdleOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "Luminance.Core.Graphics.ShaderManager",
+              "fields": [{ "name": "filters", "isStatic": true }],
+              "methods": [
+                {
+                  "name": "ApplyScreenFilters",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Microsoft.Xna.Framework.Graphics.RenderTarget2D",
+                    "Microsoft.Xna.Framework.Graphics.RenderTarget2D",
+                    "Microsoft.Xna.Framework.Graphics.RenderTarget2D",
+                    "Microsoft.Xna.Framework.Color"
+                  ]
+                },
+                { "name": "PostUpdateEverything", "isStatic": false, "returnType": "System.Void", "params": [] },
+                { "name": "GetFilter", "isStatic": true, "params": ["System.String"] }
+              ]
+            },
+            {
+              "type": "Luminance.Core.Graphics.ManagedScreenFilter",
+              "properties": [
+                { "name": "Opacity", "hasGetter": true, "propertyType": "System.Single" },
+                { "name": "IsActive", "hasGetter": true, "propertyType": "System.Boolean" }
+              ]
+            },
+            {
+              "type": "Luminance.Core.Graphics.PrimitivePixelationSystem",
+              "fields": [
+                { "name": "PixelationTarget_BeforeNPCs", "isStatic": true },
+                { "name": "PixelationTarget_AfterNPCs", "isStatic": true },
+                { "name": "PixelationTarget_BeforeProjectiles", "isStatic": true },
+                { "name": "PixelationTarget_AfterProjectiles", "isStatic": true },
+                { "name": "CustomDrawActionsByLayer", "isStatic": true }
+              ],
+              "properties": [{ "name": "CurrentlyRendering", "hasSetter": true, "propertyType": "System.Boolean" }],
+              "methods": [
+                { "name": "DrawToTargets", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] },
+                { "name": "DrawTargetScaled", "isStatic": true, "returnType": "System.Void", "params": ["Luminance.Core.Graphics.ManagedRenderTarget"] },
+                {
+                  "name": "DrawPrimsToRenderTarget",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Microsoft.Xna.Framework.Graphics.RenderTarget2D",
+                    "System.Collections.Generic.List`1<Luminance.Core.Graphics.IPixelatedPrimitiveRenderer>",
+                    "System.Collections.Generic.Queue`1<System.Action>"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Luminance.IdleFastPaths",
+          "sourceFile": "UltraOptimizer/Systems/LuminanceIdleOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "Luminance.Core.Graphics.ScreenShakeSystem",
+              "fields": [
+                { "name": "shakes", "isStatic": true },
+                { "name": "universalRumble", "isStatic": true }
+              ],
+              "methods": [{ "name": "ModifyScreenPosition", "isStatic": false, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "Luminance.Core.Balancing.InternalBalancingManager",
+              "methods": [
+                { "name": "ApplyFromProjectile", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.NPC", "Terraria.NPC+HitModifiers&", "Terraria.Projectile"] },
+                { "name": "BalanceItem", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.Item"] },
+                { "name": "GetBalancedHP", "isStatic": true, "returnType": "System.Int32", "params": ["Terraria.NPC"] }
+              ]
+            },
+            {
+              "type": "Luminance.Core.Graphics.DyeShaderMappings",
+              "fields": [{ "name": "ShaderToDyeID", "isStatic": true }],
+              "methods": [
+                {
+                  "name": "PassParametersToShader",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": [
+                    "Terraria.Graphics.Shaders.On_ArmorShaderData+orig_Apply",
+                    "Terraria.Graphics.Shaders.ArmorShaderData",
+                    "Terraria.Entity",
+                    "System.Nullable`1<Terraria.DataStructures.DrawData>"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Luminance.Core.Sounds.LoopedSoundManager",
+              "fields": [{ "name": "loopedSounds", "isStatic": true }],
+              "methods": [{ "name": "UpdateLoopedSounds", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.Audio.On_SoundEngine+orig_Update"] }]
+            },
+            {
+              "type": "Luminance.Core.Graphics.PrimitiveRenderer",
+              "fields": [
+                { "name": "MainPositions", "isStatic": true, "fieldType": "Microsoft.Xna.Framework.Vector2[]" },
+                { "name": "PositionsIndex", "isStatic": true, "fieldType": "System.Int16" }
+              ],
+              "methods": [
+                {
+                  "name": "AssignPointsRectangleTrail",
+                  "isStatic": true,
+                  "returnType": "System.Boolean",
+                  "params": [
+                    "System.Collections.Generic.IEnumerable`1<Microsoft.Xna.Framework.Vector2>",
+                    "Luminance.Core.Graphics.PrimitiveSettings",
+                    "System.Int32"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Luminance.Core.Graphics.BlockerSystem",
+              "fields": [{ "name": "blockerConditions", "isStatic": true }],
+              "properties": [{ "name": "AnythingWasBlockedLastFrame", "hasGetter": true, "propertyType": "System.Boolean" }],
+              "methods": [{ "name": "UpdateUI", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.GameTime"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "InfernumMode",
+      "displayName": "Calamity Mod Infernum Mode",
+      "workshopId": "3459129920",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Infernum.ScreenEffectsAndPixelation",
+          "sourceFile": "UltraOptimizer/Systems/InfernumOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "InfernumMode.Common.Graphics.Primitives.PixelationRenderTargetManager",
+              "fields": [
+                { "name": "pixelPrimDrawersList", "isStatic": true },
+                { "name": "pixelPrimDrawersListBeforeNPCs", "isStatic": true }
+              ],
+              "methods": [
+                { "name": "DrawToCustomRenderTargets", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] },
+                { "name": "DrawScaledTarget", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.RenderTarget2D"] }
+              ]
+            }
+          ],
+          "anyOf": [
+            {
+              "label": "ScreenEffects.ScreenEffectSystem",
+              "checks": [
+                {
+                  "type": "InfernumMode.Common.Graphics.ScreenEffects.ScreenEffectSystem",
+                  "methods": [
+                    { "name": "SetBlurEffect", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2", "System.Single", "System.Int32"] },
+                    { "name": "SetFlashEffect", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2", "System.Single", "System.Int32"] },
+                    { "name": "AnyBlurOrFlashActive", "isStatic": true, "returnType": "System.Boolean", "params": [] }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "GlobalInstances.Systems.ScreenEffectSystem",
+              "checks": [
+                {
+                  "type": "InfernumMode.Core.GlobalInstances.Systems.ScreenEffectSystem",
+                  "methods": [
+                    { "name": "SetBlurEffect", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2", "System.Single", "System.Int32"] },
+                    { "name": "SetFlashEffect", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2", "System.Single", "System.Int32"] },
+                    { "name": "AnyBlurOrFlashActive", "isStatic": true, "returnType": "System.Boolean", "params": [] }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Infernum.DeepRenderAndIdle",
+          "sourceFile": "UltraOptimizer/Systems/InfernumDeepOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "InfernumMode.Common.Graphics.Drawers.DrawerManager",
+              "fields": [
+                { "name": "NPCDrawers", "isStatic": true },
+                { "name": "SceneDrawers", "isStatic": true }
+              ],
+              "methods": [
+                { "name": "PrepareDrawerTargets", "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.GameTime"] }
+              ]
+            },
+            {
+              "type": "InfernumMode.Core.ILEditingStuff.DrawCherishedSealocketHook",
+              "methods": [
+                { "name": "PrepareSealocketTarget", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] },
+                { "name": "DrawForcefields", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawInfernoRings", "Terraria.Main"] }
+              ]
+            },
+            {
+              "type": "InfernumMode.Common.Graphics.ScreenEffects.ShadowIllusionDrawSystem",
+              "properties": [{ "name": "ShadowProjectilesExist", "hasGetter": true, "hasSetter": true, "propertyType": "System.Boolean" }],
+              "methods": [{ "name": "PrepareShadowTargets", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.GameTime"] }]
+            },
+            {
+              "type": "InfernumMode.Core.GlobalInstances.Systems.ScreenOverlaysSystem",
+              "properties": [
+                { "name": "ThingsToDrawOnTopOfBlur", "hasGetter": true },
+                { "name": "ThingsToDrawOnTopOfBlurAdditive", "hasGetter": true }
+              ],
+              "methods": [
+                { "name": "DrawAboveWaterProjectiles", "isStatic": true, "returnType": "System.Void", "params": [] },
+                { "name": "DrawSpecializedProjectileGroups", "isStatic": true, "returnType": "System.Void", "params": [] },
+                { "name": "DrawCulledProjectiles", "isStatic": true, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "InfernumMode.Common.Graphics.Fluids.FluidSimulatorManagementSystem",
+              "methods": [{ "name": "UpdateFields", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.GameTime"] }]
+            },
+            {
+              "type": "InfernumMode.Core.GlobalInstances.Systems.HellLavaBackgroundSystem",
+              "fields": [{ "name": "BackgroundIntensities", "isStatic": false }],
+              "methods": [
+                {
+                  "name": "DrawSpecialLava",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": ["Terraria.On_Main+orig_DrawUnderworldBackgroudLayer", "System.Boolean", "Microsoft.Xna.Framework.Vector2", "System.Single", "System.Int32"]
+                }
+              ]
+            },
+            {
+              "type": "InfernumMode.Utilities",
+              "methods": [
+                {
+                  "name": "DrawBloomLineTelegraph",
+                  "isStatic": true,
+                  "returnType": "System.Void",
+                  "params": ["Microsoft.Xna.Framework.Vector2", "InfernumMode.Common.Graphics.BloomLineDrawInfo", "System.Boolean", "System.Nullable`1<Microsoft.Xna.Framework.Vector2>"]
+                }
+              ]
+            },
+            {
+              "type": "InfernumMode.Common.Graphics.Primitives.PrimitiveTrailCopy",
+              "methods": [
+                {
+                  "name": "GetTrailPoints",
+                  "returnType": "System.Collections.Generic.List`1<Microsoft.Xna.Framework.Vector2>",
+                  "params": ["System.Collections.Generic.IEnumerable`1<Microsoft.Xna.Framework.Vector2>", "Microsoft.Xna.Framework.Vector2", "System.Int32"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Infernum.MetaballMaskCache.IL",
+          "sourceFile": "UltraOptimizer/Systems/InfernumDeepOptimizerSystem.cs",
+          "optional": false,
+          "description": "ILHook verifying CreateMetaballsFromTexture allocates Color[] then calls Texture2D.GetData",
+          "checks": [
+            {
+              "type": "InfernumMode.Utilities",
+              "methods": [
+                {
+                  "name": "CreateMetaballsFromTexture",
+                  "isStatic": true,
+                  "ilOrdered": true,
+                  "ilCalls": [
+                    { "opcode": "newarr", "declaringType": "Microsoft.Xna.Framework.Color", "memberName": "Color" },
+                    { "opcode": "anyCall", "declaringType": "Texture2D", "memberName": "GetData" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "NoxusBoss",
+      "displayName": "Calamity: Wrath of the Gods",
+      "workshopId": "2995193002",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "WotG.GenesisGrassAndNearestLinear.IL",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEcosystemIdleSystem.cs",
+          "optional": false,
+          "description": "GenesisGrassTargetManager wrapper + ILHook replacing Enumerable.OrderBy + First",
+          "checks": [
+            {
+              "type": "NoxusBoss.Content.Tiles.GenesisComponents.GenesisGrassTargetManager",
+              "methods": [
+                { "name": "RenderToGrassTargetWrapper", "isStatic": true, "returnType": "System.Void", "params": [] },
+                {
+                  "name": "*",
+                  "includeNestedTypes": true,
+                  "ilOrdered": true,
+                  "ilCalls": [
+                    { "opcode": "call", "declaringType": "System.Linq.Enumerable", "memberName": "OrderBy" },
+                    { "opcode": "call", "declaringType": "System.Linq.Enumerable", "memberName": "First" }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "NoxusBoss.Content.Tiles.GenesisComponents.Seedling.GrowingGenesisRenderSystem",
+              "fields": [{ "name": "genesisPoints", "isStatic": true }]
+            }
+          ]
+        },
+        {
+          "id": "WotG.IdleSystems",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEcosystemIdleSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "NoxusBoss.Core.Graphics.FastParticleSystems.FastParticleSystem",
+              "fields": [{ "name": "particles", "isStatic": false }],
+              "methods": [
+                {
+                  "name": "CreateNew",
+                  "isStatic": false,
+                  "returnType": "System.Void",
+                  "params": ["Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Color", "System.Single"]
+                },
+                { "name": "UpdateAll", "isStatic": false, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "NoxusBoss.Core.Graphics.Automators.InterfacedEntityDrawSystem",
+              "methods": [{ "name": "DrawInterfaceProjectiles", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawProjectiles", "Terraria.Main"] }]
+            },
+            {
+              "type": "NoxusBoss.Content.Items.Pets.PetBlackHoleRenderer",
+              "properties": [{ "name": "BlackHoleTarget", "hasGetter": true }],
+              "methods": [{ "name": "RenderBlackHoleWithDyes", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_TimeLogger+orig_DetailedDrawTime", "System.Int32"] }]
+            },
+            {
+              "type": "NoxusBoss.Core.Graphics.SpecificEffectManagers.TileTargetManagers",
+              "methods": [
+                { "name": "RecordTiles", "isStatic": false, "returnType": "System.Void", "params": [] },
+                { "name": "RecordLiquids", "isStatic": false, "returnType": "System.Void", "params": [] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "WotG.BossPerformanceAndConfig",
+          "sourceFile": "UltraOptimizer/Systems/BossPerformanceSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "NoxusBoss.Core.Configuration.WoTGConfig",
+              "properties": [{ "name": "ScreenShatterEffects", "propertyType": "System.Boolean" }]
+            },
+            {
+              "type": "NoxusBoss.Content.NPCs.Bosses.Avatar.SpecificEffectManagers.AvatarOfEmptinessSky",
+              "methods": [{ "name": "RenderToSkyTarget", "isStatic": true, "returnType": "System.Void", "params": ["System.Int32"] }]
+            },
+            {
+              "type": "NoxusBoss.Core.Graphics.SpecificEffectManagers.TileDistortionSystem",
+              "methods": [{ "name": "PostUpdateEverything", "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            }
+          ],
+          "anyOf": [
+            {
+              "label": "UpdateSkyTargetWrapper",
+              "checks": [{ "type": "NoxusBoss.Content.NPCs.Bosses.NamelessDeity.SpecificEffectManagers.NamelessDeitySkyTargetManager", "methods": [{ "name": "UpdateSkyTargetWrapper", "declaredOnly": true, "returnType": "System.Void", "params": [] }] }]
+            },
+            {
+              "label": "UpdateSkyTarget",
+              "checks": [{ "type": "NoxusBoss.Content.NPCs.Bosses.NamelessDeity.SpecificEffectManagers.NamelessDeitySkyTargetManager", "methods": [{ "name": "UpdateSkyTarget", "declaredOnly": true, "returnType": "System.Void", "params": [] }] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "WoTM",
+      "displayName": "Calamity: Wrath of the Machines",
+      "workshopId": "3486967746",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "WoTM.IdleAndBossRt",
+          "sourceFile": "UltraOptimizer/Systems/BossPerformanceSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "WoTM.Content.NPCs.ExoMechs.Projectiles.AresSwingingKatanas",
+              "methods": [{ "name": "DrawBackBehindNPCs", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawNPCs", "Terraria.Main", "System.Boolean"] }]
+            },
+            {
+              "type": "WoTM.Content.NPCs.ExoMechs.SpecificManagers.HadesPostProcessingSystem",
+              "methods": [{ "name": "RenderHadesToTarget", "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "WoTM.Content.NPCs.ExoMechs.Ares.AresRenderTargetSystem",
+              "methods": [{ "name": "RenderToTargetWrapper", "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "WoTM.Content.NPCs.ExoMechs.ArtemisAndApollo.ExoTwinsRenderTargetSystem",
+              "methods": [{ "name": "RenderToTargetWrapper", "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "WoTM.Core.Graphics.EffectManagers.HeatDistortionSystem",
+              "methods": [{ "name": "PostUpdateEverything", "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "WoTM.Content.Particles.Metaballs.HeatDistortionMetaball",
+              "methods": [{ "name": "get_ShouldRender", "isStatic": false, "declaredOnly": true, "returnType": "System.Boolean", "params": [] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "CalamityEntropy",
+      "displayName": "Calamity Entropy",
+      "workshopId": "3316697363",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "CalamityEntropy.Pipeline",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEntropyOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityEntropy.Core.Graphics.Screen.CEScreenPipeline",
+              "properties": [{ "name": "PixelPassActive", "hasGetter": true, "propertyType": "System.Boolean" }],
+              "methods": [
+                {
+                  "name": "EndCaptureDraw",
+                  "isStatic": false,
+                  "declaredOnly": true,
+                  "returnType": "System.Void",
+                  "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Microsoft.Xna.Framework.Graphics.GraphicsDevice", "Microsoft.Xna.Framework.Graphics.RenderTarget2D"]
+                }
+              ]
+            },
+            {
+              "type": "CalamityEntropy.Core.Graphics.Screen.CEVoidScreen",
+              "methods": [
+                { "name": "DrawVoidMasks", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice"] },
+                { "name": "DrawVoidParticles", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice"] },
+                { "name": "ApplyVoidBackground", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice"] },
+                { "name": "DrawNonPixVoid", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice"] },
+                { "name": "DrawVoidStarWake", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice"] }
+              ]
+            },
+            {
+              "type": "CalamityEntropy.Core.Graphics.Screen.CEPixelScreen",
+              "methods": [
+                { "name": "PreparePixelShader", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice"] },
+                { "name": "DrawPixelPassContents", "isStatic": true, "returnType": "System.Void", "params": [] },
+                { "name": "ApplyPixelShader", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice", "System.Int32", "Terraria.Entity", "System.Boolean", "Microsoft.Xna.Framework.Graphics.BlendState"] }
+              ]
+            },
+            {
+              "type": "CalamityEntropy.Core.Graphics.Screen.CEWarpScreen",
+              "methods": [
+                { "name": "DrawSlashWarp", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice"] },
+                { "name": "DrawFragWarp", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice"] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "CalamityEntropy.MetaballsAndAcropolis",
+          "sourceFile": "UltraOptimizer/Systems/CalamityEntropyOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityEntropy.Content.EclipseMetaball",
+              "methods": [{ "name": "SpawnParticle", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector2", "System.Single"] }]
+            },
+            {
+              "type": "CalamityEntropy.Content.ShadowMetaball",
+              "methods": [{ "name": "SpawnParticle", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2", "Microsoft.Xna.Framework.Vector2", "System.Single"] }]
+            },
+            {
+              "type": "CalamityEntropy.Common.DrawLayers.CEWorldOverlayDraw",
+              "methods": [{ "name": "DrawAcropolisMechs", "isStatic": true, "returnType": "System.Void", "params": [] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "CalamityFables",
+      "displayName": "Calamity Fables",
+      "workshopId": "3449156562",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "CalamityFables.SpectralPuddle",
+          "sourceFile": "UltraOptimizer/Systems/CalamityFablesOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityFables.Core.SpectralPuddleDrawingSystem",
+              "fields": [{ "name": "spectralDust", "isStatic": true, "fieldType": "System.Collections.Generic.List`1<System.Int32>" }],
+              "methods": [
+                { "name": "DrawToRenderTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] },
+                { "name": "DrawBatchedSpectralPools", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "CalamityFables.NoitaBloom",
+          "sourceFile": "UltraOptimizer/Systems/CalamityFablesOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityFables.Core.NoitaBloomLayer",
+              "fields": [{ "name": "bloomedDust", "isStatic": true }],
+              "methods": [
+                { "name": "DrawToRenderTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] },
+                { "name": "DrawNoitaBlooms", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "CalamityFables.LayersAndParticles",
+          "sourceFile": "UltraOptimizer/Systems/CalamityFablesOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityFables.Core.VignetteFadeEffects",
+              "fields": [
+                { "name": "vignetteEffects", "isStatic": true },
+                { "name": "fadeEffects", "isStatic": true }
+              ],
+              "methods": [{ "name": "DrawVignette", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawInterface", "Terraria.Main", "Microsoft.Xna.Framework.GameTime"] }]
+            },
+            {
+              "type": "CalamityFables.Core.CloudMetaballLayer",
+              "fields": [
+                { "name": "sunsToDraw", "isStatic": true },
+                { "name": "drewNPCDusts", "isStatic": true, "fieldType": "System.Boolean" }
+              ],
+              "methods": [
+                { "name": "SortCloudDustCache", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] },
+                { "name": "DrawCloudSpriteSunAndTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "CalamityFables.Core.ParticleHandler",
+              "fields": [{ "name": "particles", "isStatic": true }],
+              "methods": [{ "name": "SpawnParticle", "isStatic": true, "returnType": "System.Void", "params": ["CalamityFables.Particles.Particle"] }]
+            },
+            {
+              "type": "CalamityFables.Core.RTParticleHandler",
+              "fields": [
+                { "name": "AutoTargets", "isStatic": true },
+                { "name": "UndeadTargetCount", "isStatic": true, "fieldType": "System.Int32" }
+              ],
+              "methods": [{ "name": "DrawAutoTargetsAndUndeadTargets", "isStatic": true, "returnType": "System.Void", "params": ["CalamityFables.Core.DrawhookLayer", "Microsoft.Xna.Framework.Graphics.SpriteBatch"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "CatalystMod",
+      "displayName": "Catalyst Mod",
+      "workshopId": "2838015851",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Catalyst.NebulaSkip",
+          "sourceFile": "UltraOptimizer/Systems/CatalystAndHuntOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CatalystMod.Graphics.NebulaManager",
+              "properties": [{ "name": "NebulaLayer", "hasGetter": true }],
+              "methods": [
+                { "name": "DrawToTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "Microsoft.Xna.Framework.Graphics.GraphicsDevice"] },
+                { "name": "DrawNebulaLayer", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch"] }
+              ]
+            },
+            {
+              "type": "CatalystMod.Graphics.NebulaLayer",
+              "properties": [
+                { "name": "NebParticles", "hasGetter": true },
+                { "name": "NebMaskedSprites", "hasGetter": true }
+              ]
+            },
+            {
+              "type": "CatalystMod.ParticlePlayer",
+              "fields": [{ "name": "foamParticleList1", "isStatic": false }]
+            }
+          ]
+        },
+        {
+          "id": "Catalyst.ClientConfig",
+          "sourceFile": "UltraOptimizer/Systems/ExtraModOptimizersSystem.cs",
+          "optional": false,
+          "checks": [
+            { "type": "CatalystMod.Common.Configuration.CatalystClientConfig" }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "CalamityHunt",
+      "displayName": "Calamity: Hunt of the Old God",
+      "workshopId": "3241967932",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "CalamityHunt.Particles",
+          "sourceFile": "UltraOptimizer/Systems/CatalystAndHuntOptimizerSystem.cs",
+          "optional": false,
+          "description": "Supports v1.2.4+ DefaultParticleRenderer and legacy v1.1.x ParticleSystem",
+          "anyOf": [
+            {
+              "label": "v1.2.4+ DefaultParticleRenderer",
+              "checks": [
+                {
+                  "type": "CalamityHunt.Common.Systems.Particles.DefaultParticleRenderer",
+                  "fields": [
+                    { "name": "deferredParticles", "isStatic": false },
+                    { "name": "immediateParticles", "isStatic": false }
+                  ],
+                  "methods": [
+                    { "name": "Update", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] },
+                    { "name": "Draw", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch"] }
+                  ]
+                },
+                { "type": "CalamityHunt.Common.Systems.Particles.IGoozParticle" }
+              ]
+            },
+            {
+              "label": "v1.1.x legacy ParticleSystem",
+              "checks": [
+                {
+                  "type": "CalamityHunt.Common.Systems.Particles.ParticleSystem",
+                  "fields": [{ "name": "particles", "isStatic": false }],
+                  "methods": [
+                    { "name": "Update", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] },
+                    { "name": "Draw", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "System.Boolean"] }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "CalamityHunt.Metaballs",
+          "sourceFile": "UltraOptimizer/Systems/CatalystAndHuntOptimizerSystem.cs",
+          "optional": false,
+          "anyOf": [
+            {
+              "label": "v1.2.4+ Metaball.Particles property",
+              "checks": [
+                {
+                  "type": "CalamityHunt.Common.Graphics.RenderTargets.CosmosMetaball",
+                  "properties": [{ "name": "Particles", "hasGetter": true }],
+                  "methods": [{ "name": "DrawTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DoDraw_DrawNPCsOverTiles", "Terraria.Main"] }]
+                },
+                {
+                  "type": "CalamityHunt.Common.Graphics.RenderTargets.ShakerSludgeMetaball",
+                  "properties": [{ "name": "Particles", "hasGetter": true }],
+                  "methods": [{ "name": "DrawTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DoDraw_DrawNPCsOverTiles", "Terraria.Main"] }]
+                }
+              ]
+            },
+            {
+              "label": "v1.1.x legacy Metaball.particles field",
+              "checks": [
+                {
+                  "type": "CalamityHunt.Common.Graphics.RenderTargets.CosmosMetaball",
+                  "fields": [{ "name": "particles", "isStatic": true }],
+                  "methods": [{ "name": "DrawTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DoDraw_DrawNPCsOverTiles", "Terraria.Main"] }]
+                },
+                {
+                  "type": "CalamityHunt.Common.Graphics.RenderTargets.ShakerSludgeMetaball",
+                  "fields": [{ "name": "particles", "isStatic": true }],
+                  "methods": [{ "name": "DrawTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DoDraw_DrawNPCsOverTiles", "Terraria.Main"] }]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "CalamityHunt.GoozmaRtAndIdle",
+          "sourceFile": "UltraOptimizer/Systems/CatalystAndHuntOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityHunt.Common.Utilities.RenderTargetDrawContent",
+              "fields": [
+                { "name": "_ready", "isStatic": false, "fieldType": "System.Boolean" },
+                { "name": "_requestedAny", "isStatic": false, "fieldType": "System.Boolean" }
+              ],
+              "methods": [{ "name": "PrepareRenderTarget", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.GraphicsDevice", "Microsoft.Xna.Framework.Graphics.SpriteBatch"] }]
+            },
+            {
+              "type": "CalamityHunt.Common.Systems.CursorSystem",
+              "fields": [{ "name": "ropes", "isStatic": true }],
+              "methods": [{ "name": "PostUpdateEverything", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "CalamityHunt.Common.Systems.GoozmaSystem",
+              "methods": [{ "name": "PostUpdateNPCs", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "Redemption",
+      "displayName": "Mod of Redemption",
+      "workshopId": "2893332653",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Redemption.TimeDistortion",
+          "sourceFile": "UltraOptimizer/Systems/RedemptionOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "Redemption.Effects.RenderTargets.TimeDistortionTarget",
+              "fields": [
+                { "name": "targetDustExist", "isStatic": true, "fieldType": "System.Boolean" },
+                { "name": "canUseTarget", "isStatic": true, "fieldType": "System.Boolean" }
+              ],
+              "methods": [
+                { "name": "DrawTargets", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] },
+                { "name": "On_FilterManager_CanCapture", "isStatic": false, "returnType": "System.Boolean", "params": ["Terraria.Graphics.Effects.On_FilterManager+orig_CanCapture", "Terraria.Graphics.Effects.FilterManager"] },
+                { "name": "On_Main_DoDraw", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DoDraw", "Terraria.Main", "Microsoft.Xna.Framework.GameTime"] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "Redemption.RenderTargetsAndAdditive",
+          "sourceFile": "UltraOptimizer/Systems/RedemptionOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "Redemption.Projectiles.Ritualist.GravitationalLens_BlackholeRenderer",
+              "methods": [{ "name": "DrawTargets", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] }]
+            },
+            {
+              "type": "Redemption.Globals.Hooks.PlayerTarget",
+              "fields": [{ "name": "canUseTarget", "isStatic": true, "fieldType": "System.Boolean" }],
+              "methods": [{ "name": "DrawTargets", "isStatic": false, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] }]
+            },
+            {
+              "type": "Redemption.Effects.RenderTargets.RenderTargetManager",
+              "fields": [{ "name": "BasicLayer", "isStatic": false }],
+              "methods": [
+                { "name": "UpdateRenderTargets", "isStatic": false, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "Redemption.AdditiveCallManager",
+              "fields": [{ "name": "AdditiveCalls", "isStatic": true }],
+              "methods": [
+                { "name": "ManualAppend", "isStatic": true, "returnType": "System.Int32", "params": ["Redemption.IDrawAdditive"] },
+                { "name": "RemoveCall", "isStatic": true, "returnType": "System.Void", "params": ["System.Int32"] },
+                { "name": "DrawAdditiveCalls", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch"] }
+              ]
+            },
+            {
+              "type": "Redemption.Backgrounds.Skies.HikariteSky",
+              "methods": [{ "name": "Draw", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "System.Single", "System.Single"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "SpiritReforged",
+      "displayName": "Spirit Reforged",
+      "workshopId": "3449158983",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "SpiritReforged.RenderAndParticles",
+          "sourceFile": "UltraOptimizer/Systems/SpiritAndFargoMutantOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "SpiritReforged.Content.Particles.CompositeRenderer",
+              "methods": [
+                { "name": "SetupTarget", "isStatic": true, "returnType": "System.Void", "params": [] },
+                { "name": "DrawComposite", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.Graphics.Renderers.ParticleRenderer"] }
+              ]
+            },
+            {
+              "type": "SpiritReforged.Common.Visuals.IDrawPixelated+PixelatedDrawLoader",
+              "fields": [{ "name": "_elements", "isStatic": true }],
+              "methods": [{ "name": "DrawPixelTarget", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawItems", "Terraria.Main"] }]
+            },
+            {
+              "type": "SpiritReforged.Common.Visuals.ParticleRenderers",
+              "properties": [{ "name": "Renderers", "hasGetter": true }]
+            },
+            {
+              "type": "SpiritReforged.Common.Visuals.Particle",
+              "fields": [{ "name": "Position", "isStatic": false, "fieldType": "Microsoft.Xna.Framework.Vector2" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "StarlightRiver",
+      "displayName": "Starlight River",
+      "workshopId": "2984622072",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "StarlightRiver.ScreenTargetAndPixelation",
+          "sourceFile": "UltraOptimizer/Systems/StarlightRiverOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "StarlightRiver.Core.Systems.ScreenTargetSystem.ScreenTargetHandler",
+              "fields": [
+                { "name": "targets", "isStatic": true },
+                { "name": "targetSem", "isStatic": true }
+              ],
+              "methods": [{ "name": "RenderScreens", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] }]
+            },
+            {
+              "type": "StarlightRiver.Core.Systems.ScreenTargetSystem.ScreenTarget",
+              "fields": [
+                { "name": "allowOnMenu", "isStatic": false, "fieldType": "System.Boolean" },
+                { "name": "drawFunct", "isStatic": false },
+                { "name": "activeFunct", "isStatic": false }
+              ],
+              "properties": [{ "name": "RenderTarget", "hasGetter": true }]
+            },
+            {
+              "type": "StarlightRiver.Core.Systems.BackgroundReflectionSystem",
+              "fields": [
+                { "name": "isDrawReflectablesThisFrame", "isStatic": true, "fieldType": "System.Boolean" },
+                { "name": "reflectionNormalMapTarget", "isStatic": true }
+              ],
+              "methods": [{ "name": "SpecialDraww", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] }]
+            },
+            {
+              "type": "StarlightRiver.Core.Systems.PlayerTargetSystem",
+              "fields": [
+                { "name": "Target", "isStatic": true },
+                { "name": "canUseTarget", "isStatic": true, "fieldType": "System.Boolean" }
+              ],
+              "methods": [
+                { "name": "DrawTargets", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] },
+                { "name": "getPlayerTargetSourceRectangle", "isStatic": true, "returnType": "Microsoft.Xna.Framework.Rectangle", "params": ["System.Int32"] }
+              ]
+            },
+            {
+              "type": "StarlightRiver.Core.Systems.MetaballSystem.MetaballSystem",
+              "fields": [
+                { "name": "actors", "isStatic": true },
+                { "name": "actorsSem", "isStatic": true }
+              ],
+              "methods": [{ "name": "DrawTargets", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawNPCs", "Terraria.Main", "System.Boolean"] }]
+            },
+            {
+              "type": "StarlightRiver.Core.Systems.PixelationSystem.PixelationSystem",
+              "fields": [{ "name": "pixelationTargets", "isStatic": false }],
+              "methods": [
+                { "name": "DrawTargets", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawCachedProjs", "Terraria.Main", "System.Collections.Generic.List`1<System.Int32>", "System.Boolean"] },
+                { "name": "DrawDustTargets", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawDust", "Terraria.Main"] }
+              ]
+            },
+            {
+              "type": "StarlightRiver.Core.Systems.LightingSystem.LightingBuffer",
+              "fields": [
+                { "name": "tileLightingTarget", "isStatic": true },
+                { "name": "lightingQuadBuffer", "isStatic": true },
+                { "name": "tileLightingCenter", "isStatic": true, "fieldType": "Microsoft.Xna.Framework.Vector2" }
+              ],
+              "methods": [
+                { "name": "RenderLightingQuad", "isStatic": true, "returnType": "System.Void", "params": [] },
+                { "name": "SetupLightingQuadBuffer", "isStatic": true, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "StarlightRiver.Core.ParticleSystem",
+              "fields": [
+                { "name": "vertexBuffer", "isStatic": false },
+                { "name": "indexBuffer", "isStatic": false }
+              ],
+              "methods": [{ "name": "Resize", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["System.Int32"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "StarsAbove",
+      "displayName": "The Stars Above",
+      "workshopId": "2563862309",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "StarsAbove.LightingAndVfx",
+          "sourceFile": "UltraOptimizer/Systems/StarsAboveOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "StarsAbove.Systems.StarsAboveUI",
+              "methods": [{ "name": "ModifyInterfaceLayers", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["System.Collections.Generic.List`1<Terraria.UI.GameInterfaceLayer>"] }]
+            },
+            {
+              "type": "StarsAbove.StarsAbove",
+              "methods": [{ "name": "TileLightScanner_ApplyHellLight", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.Graphics.Light.On_TileLightScanner+orig_ApplyHellLight", "Terraria.Graphics.Light.TileLightScanner", "Terraria.Tile", "System.Int32", "System.Int32", "Microsoft.Xna.Framework.Vector3&"] }]
+            },
+            {
+              "type": "StarsAbove.Systems.GoddessOfMemoryVFXSystem",
+              "fields": [
+                { "name": "ArenaProjectile", "isStatic": false },
+                { "name": "arenaTiles", "isStatic": false }
+              ],
+              "methods": [
+                { "name": "DrawArenaTilesAndNPCs", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DoDraw_WallsTilesNPCs", "Terraria.Main"] },
+                { "name": "PostUpdateProjectiles", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }
+              ]
+            },
+            {
+              "type": "StarsAbove.StarsAbovePlayer",
+              "methods": [{ "name": "NeonVeilShaderEffect", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "StarsAbove.Systems.LamentCutsceneSystem",
+              "methods": [{ "name": "DrawCinematic", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "StarsAbove.SceneEffects.CustomSkies.GoddessOfMemoryCelestialSky",
+              "methods": [{ "name": "Draw", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch", "System.Single", "System.Single"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "Stellamod",
+      "displayName": "Lunar Veil Legacy",
+      "workshopId": "3019925104",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Stellamod.RenderAndParticles",
+          "sourceFile": "UltraOptimizer/Systems/LunarVeilOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "Stellamod.LunarVeilClientConfig",
+              "properties": [{ "name": "Instance", "hasGetter": true }]
+            },
+            {
+              "type": "Stellamod.Core.ShockCircleSystem.ShockCircleUpdater",
+              "fields": [{ "name": "_circles", "isStatic": true }],
+              "methods": [{ "name": "RenderPixelatedShockCircles", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] }]
+            },
+            {
+              "type": "Stellamod.Core.Particles.ParticleSystem",
+              "fields": [
+                { "name": "Particles", "isStatic": true },
+                { "name": "BlackParticles", "isStatic": true }
+              ],
+              "methods": [{ "name": "DrawMainParticles", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawDust", "Terraria.Main"] }]
+            },
+            {
+              "type": "Stellamod.Core.Particles.ParticleSystemV2",
+              "fields": [
+                { "name": "AdditiveParticles", "isStatic": true },
+                { "name": "AlphaBlendedParticles", "isStatic": true }
+              ],
+              "methods": [{ "name": "DrawMainParticles", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawDust", "Terraria.Main"] }]
+            },
+            {
+              "type": "Stellamod.Core.LunarLightingSystem.LunarLightingRenderer",
+              "methods": [
+                { "name": "ApplySSAO", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_RenderTiles", "Terraria.Main"] },
+                { "name": "DrawShadowsBehindTiles", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawCachedNPCs", "Terraria.Main", "System.Collections.Generic.List`1<System.Int32>", "System.Boolean"] }
+              ]
+            },
+            {
+              "type": "Stellamod.Core.Grass.GrassRenderer",
+              "fields": [{ "name": "_grassBladeIndex", "isStatic": false, "fieldType": "System.Int32" }],
+              "methods": [{ "name": "Monoliths_Hook", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_CheckMonoliths"] }]
+            },
+            {
+              "type": "Stellamod.Core.Rendering.EndCaptureEdit",
+              "methods": [{ "name": "ForceCapture", "isStatic": false, "declaredOnly": true, "returnType": "System.Boolean", "params": ["Terraria.Graphics.Effects.On_FilterManager+orig_CanCapture", "Terraria.Graphics.Effects.FilterManager"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "VFXPlus",
+      "displayName": "VFX+",
+      "workshopId": "3628420060",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "VFXPlus.ShaderParticleHandler",
+          "sourceFile": "UltraOptimizer/Systems/ExtraModOptimizersSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "VFXPlus.Common.ShaderParticleHandler",
+              "fields": [{ "name": "particles", "isStatic": true }],
+              "methods": [
+                { "name": "SpawnParticle", "isStatic": true, "returnType": "System.Void", "params": ["VFXPlus.Common.ShaderParticle"] },
+                { "name": "UpdateParticles", "isStatic": true, "returnType": "System.Void", "params": [] },
+                { "name": "DrawAllParticles", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Graphics.SpriteBatch"] }
+              ]
+            },
+            { "type": "VFXPlus.Common.ShaderParticle" }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "tsorcRevamp",
+      "displayName": "The Story of Red Cloud",
+      "workshopId": "2824879484",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "tsorcRevamp.MethodSwapsAndVfx",
+          "sourceFile": "UltraOptimizer/Systems/TsorcAndSplitRagnarokOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "tsorcRevamp.MethodSwaps",
+              "fields": [{ "name": "fixRainbowRod", "isStatic": true, "fieldType": "System.Boolean" }],
+              "methods": [
+                { "name": "get_AbyssVisualOpacity", "isStatic": true, "returnType": "System.Single", "params": [] },
+                { "name": "Main_DrawCachedProjs", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawCachedProjs", "Terraria.Main", "System.Collections.Generic.List`1<System.Int32>", "System.Boolean"] },
+                { "name": "Main_DrawProjectiles", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawProjectiles", "Terraria.Main"] },
+                { "name": "Main_Draw", "isStatic": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_Draw", "Terraria.Main", "Microsoft.Xna.Framework.GameTime"] }
+              ]
+            },
+            {
+              "type": "tsorcRevamp.Content.Projectiles.VFX.DynamicTrail",
+              "fields": [
+                { "name": "trailPositions", "isStatic": false },
+                { "name": "trailWidth", "isStatic": false, "fieldType": "System.Int32" }
+              ],
+              "methods": [{ "name": "PreDraw", "isStatic": false, "declaredOnly": true, "returnType": "System.Boolean", "params": ["Microsoft.Xna.Framework.Color&"] }]
+            },
+            {
+              "type": "tsorcRevamp.VFX.VFXSystem",
+              "fields": [
+                { "name": "Particles", "isStatic": true },
+                { "name": "Strips", "isStatic": true }
+              ],
+              "methods": [
+                { "name": "AddParticle", "isStatic": true, "returnType": "System.Void", "params": ["tsorcRevamp.VFX.VFXParticleData"] },
+                { "name": "AddStrip", "isStatic": true, "returnType": "System.Void", "paramCount": 10 }
+              ]
+            },
+            {
+              "type": "tsorcRevamp.Systems.EventRingFogSystem",
+              "methods": [{ "name": "DrawFog", "isStatic": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "tsorcRevamp.UsefulFunctions",
+              "methods": [{ "name": "ScreenShake", "isStatic": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Vector2", "System.Single", "System.Int32", "System.Single", "System.Single", "System.String"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "Split",
+      "displayName": "Split",
+      "workshopId": "3703340292",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "Split.ConfigAndParticles",
+          "sourceFile": "UltraOptimizer/Systems/TsorcAndSplitRagnarokOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            { "type": "Split.Core.Config.SplitClientSideConfig" },
+            {
+              "type": "Split.Drawing.ParticleSystem",
+              "properties": [
+                { "name": "SpawnPercentage", "propertyType": "System.Single" },
+                { "name": "DestroyOffScreenParticles", "propertyType": "System.Boolean" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "RagnarokMod",
+      "displayName": "Ragnarok Mod",
+      "workshopId": "3114886209",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "RagnarokMod.ThoriumEditsAndRiffs",
+          "sourceFile": "UltraOptimizer/Systems/TsorcAndSplitRagnarokOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "RagnarokMod.ILEditing.ThoriumEdits",
+              "fields": [{ "name": "timer", "isStatic": false, "fieldType": "System.Int16" }],
+              "methods": [{ "name": "PostUpdateEverything", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "RagnarokMod.Projectiles.Riffs.ScourgesFretsWormFrontLayer",
+              "methods": [{ "name": "DrawWormFrontLayer", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Terraria.On_Main+orig_DrawPlayers_AfterProjectiles", "Terraria.Main"] }]
+            },
+            {
+              "type": "RagnarokMod.Common.Configs.ClientConfig",
+              "properties": [{ "name": "RiffScreenEffectIntensity", "propertyType": "System.Single" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modName": "HighFPSSupport",
+      "displayName": "High FPS Support",
+      "workshopId": "3119712528",
+      "githubReleaseRepo": null,
+      "patches": [
+        {
+          "id": "HighFPSSupport.ConfigAndInterop",
+          "sourceFile": "UltraOptimizer/Systems/FrameSkipAndAdaptiveSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "HighFPSSupport.Config",
+              "fields": [
+                { "name": "solidTileOptimization", "isStatic": false, "fieldType": "System.Boolean" },
+                { "name": "blackTileOptimization", "isStatic": false, "fieldType": "System.Boolean" }
+              ]
+            },
+            {
+              "type": "HighFPSSupport.Fixes.DustFixes",
+              "properties": [{ "name": "IsNewDustSuppressed", "hasGetter": true, "propertyType": "System.Boolean" }]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

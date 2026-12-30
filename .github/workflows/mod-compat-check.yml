@@ -1,0 +1,133 @@
+name: Target Mod Hook & IL Compatibility Check
+
+on:
+  schedule:
+    # Weekly Monday 04:00 UTC check against live Steam Workshop target mods
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      mod_filter:
+        description: "Optional comma-separated modName list (blank = check all)"
+        required: false
+        default: ""
+        type: string
+      strict_missing:
+        description: "Fail the run if any target mod fails to download from Steam Workshop"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+    paths:
+      - "UltraOptimizer/Systems/**"
+      - "scripts/mod_hook_contracts.json"
+      - "scripts/fetch_target_tmods.py"
+      - "tools/ModContractVerifier/**"
+      - ".github/workflows/mod-compat-check.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "UltraOptimizer/Systems/**"
+      - "scripts/mod_hook_contracts.json"
+      - "scripts/fetch_target_tmods.py"
+      - "tools/ModContractVerifier/**"
+      - ".github/workflows/mod-compat-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mod-compat-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-mod-contracts:
+    name: Verify Hook & IL Contracts Against Live Target Mods
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build & self-test ModContractVerifier
+        run: |
+          dotnet build tools/ModContractVerifier/ModContractVerifier.csproj -c Release
+          dotnet run --no-build -c Release --project tools/ModContractVerifier/ModContractVerifier.csproj -- --self-test
+
+      - name: Install 32-bit runtime for steamcmd
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lib32gcc-s1 lib32stdc++6
+
+      - name: Cache steamcmd
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/steamcmd
+          key: steamcmd-linux-v1
+
+      - name: Bootstrap steamcmd
+        run: |
+          mkdir -p ~/.local/steamcmd
+          if [ ! -x ~/.local/steamcmd/steamcmd.sh ]; then
+            curl -sqL "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz" | tar -xz -C ~/.local/steamcmd
+          fi
+
+      - name: Fetch latest target-mod .tmod archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MOD_FILTER: ${{ inputs.mod_filter || '' }}
+        run: |
+          python3 scripts/fetch_target_tmods.py \
+            --contracts scripts/mod_hook_contracts.json \
+            --out-dir "$RUNNER_TEMP/target_tmods" \
+            --steam-root "$RUNNER_TEMP/steamcmd_work" \
+            --steamcmd "$HOME/.local/steamcmd/steamcmd.sh" \
+            --mod "$MOD_FILTER"
+
+      - name: Verify hook signatures and IL patterns
+        env:
+          MOD_FILTER: ${{ inputs.mod_filter || '' }}
+          STRICT_MISSING: ${{ inputs.strict_missing || false }}
+        run: |
+          ARGS=(
+            --contracts scripts/mod_hook_contracts.json
+            --mods-dir "$RUNNER_TEMP/target_tmods"
+            --markdown-summary "$RUNNER_TEMP/mod-compat-report.md"
+          )
+          if [ -n "$MOD_FILTER" ]; then
+            ARGS+=(--mod "$MOD_FILTER")
+          fi
+          if [ "$STRICT_MISSING" = "true" ]; then
+            ARGS+=(--strict-missing)
+          fi
+
+          set +e
+          dotnet run --no-build -c Release --project tools/ModContractVerifier/ModContractVerifier.csproj -- "${ARGS[@]}"
+          EXIT_CODE=$?
+          set -e
+
+          if [ -f "$RUNNER_TEMP/mod-compat-report.md" ]; then
+            cat "$RUNNER_TEMP/mod-compat-report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          exit "$EXIT_CODE"
+
+      - name: Upload compatibility report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mod-compat-report
+          path: ${{ runner.temp }}/mod-compat-report.md
+          if-no-files-found: ignore
+          retention-days: 30

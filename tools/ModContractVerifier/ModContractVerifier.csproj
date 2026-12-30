@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12.0</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(CecilHintPath)' != '' and Exists('$(CecilHintPath)')">
+    <Reference Include="Mono.Cecil">
+      <HintPath>$(CecilHintPath)</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(CecilHintPath)' == '' or !Exists('$(CecilHintPath)')">
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+  </ItemGroup>
+</Project>
