@@ -167,6 +167,7 @@ namespace UltraOptimizer
         public const bool AutoYieldToOtherOptimizers = true;
         public static bool CooperateWithMobilePerfSuite = true;
         public static bool YieldToMobilePerfSuite = true;
+        public static bool YieldToPerformanceFixes = true;
         public const bool CacheInterfaceLayerListPerTick = true;
         public const bool FastPlainTextParse = true;
         public const bool OptimizeLuminanceIdleOverhead = true;
@@ -1109,7 +1110,7 @@ namespace UltraOptimizer
         }
 
         public static bool ShouldHideAllDust => HideDust == HideDustMode.Always || (HideDust == HideDustMode.BossOnly && AnyBossAlive);
-        public static bool ShouldYieldToPF => HasPerformanceFixes && AutoYieldToOtherOptimizers;
+        public static bool ShouldYieldToPF => HasPerformanceFixes && YieldToPerformanceFixes;
         public static bool ShouldYieldExternalCleanup => HasExternalCleanupMod && AutoYieldToOtherOptimizers;
         public static bool ShouldCooperateWithMobilePerf => HasMobilePerfSuite && CooperateWithMobilePerfSuite;
         public static bool ShouldYieldMobilePerfHotLoop => ShouldCooperateWithMobilePerf && MobilePerfHotLoopPooling;
@@ -1122,11 +1123,12 @@ namespace UltraOptimizer
         public static bool ShouldYieldDustHooks => ShouldYieldExternalCleanup || ShouldYieldMobilePerfDust;
         public static bool ShouldYieldMobilePerfUi => ShouldCooperateWithMobilePerf && MobilePerfInterfaceListPerTick;
         public static bool ShouldYieldUiHooks =>
-            (AutoYieldToOtherOptimizers && (HasPerformanceFixes || HasHighFpsSupport)) ||
+            ShouldYieldToPF ||
+            (AutoYieldToOtherOptimizers && HasHighFpsSupport) ||
             ShouldYieldMobilePerfUi;
         public static bool ShouldYieldMobilePerfText =>
             ShouldCooperateWithMobilePerf && (MobilePerfHotLoopPooling || MobilePerfTileBatching);
-        public static bool ShouldYieldTextHooks => (AutoYieldToOtherOptimizers && HasPerformanceFixes) || ShouldYieldMobilePerfText;
+        public static bool ShouldYieldTextHooks => ShouldYieldToPF || ShouldYieldMobilePerfText;
         public static bool ShouldYieldBackgroundDisable => AutoYieldToOtherOptimizers && HasHighFpsSupport && IsHighFpsMotionSmoothingActive();
         public static bool ShouldYieldPocketCalamityMetaballs => CooperateWithMobilePerfSuite && HasPocketCalamityBossPatch;
         public static bool ShouldYieldMobilePerfModPack => ShouldCooperateWithMobilePerf && MobilePerfModPackFixes;
@@ -1908,6 +1910,7 @@ namespace UltraOptimizer
             AutoFixHighFpsMobileTileGlitches = adv.AutoFixHighFpsMobileTileGlitches;
             YieldToMobilePerfSuite = adv.YieldToMobilePerfSuite;
             CooperateWithMobilePerfSuite = adv.YieldToMobilePerfSuite;
+            YieldToPerformanceFixes = adv.YieldToPerformanceFixes;
             ShowCompatibilityHints = adv.ShowCompatibilityHints;
 
             MaxActiveDust = Math.Clamp(part.MaxActiveDust, 0, 2000);
@@ -2265,6 +2268,7 @@ namespace UltraOptimizer
             AutoFixHighFpsMobileTileGlitches = false;
             YieldToMobilePerfSuite = true;
             CooperateWithMobilePerfSuite = true;
+            YieldToPerformanceFixes = true;
             ShowCompatibilityHints = true;
 
             MaxActiveDust = 260;

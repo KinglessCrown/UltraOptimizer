@@ -922,7 +922,8 @@ namespace UltraOptimizer
             else if (corpus.Contains("PowerVR", StringComparison.OrdinalIgnoreCase) ||
                      corpus.Contains("IMG ", StringComparison.OrdinalIgnoreCase) ||
                      corpus.Contains("BXM-", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("GE83", StringComparison.OrdinalIgnoreCase))
+                     corpus.Contains("GE83", StringComparison.OrdinalIgnoreCase) ||
+                     corpus.Contains("SC9863", StringComparison.OrdinalIgnoreCase))
             {
                 gpu = GpuFamilyKind.PowerVR;
             }
@@ -930,7 +931,12 @@ namespace UltraOptimizer
                      corpus.Contains("Immortalis", StringComparison.OrdinalIgnoreCase) ||
                      corpus.Contains("MT6", StringComparison.OrdinalIgnoreCase) ||
                      corpus.Contains("Dimensity", StringComparison.OrdinalIgnoreCase) ||
-                     corpus.Contains("Helio", StringComparison.OrdinalIgnoreCase))
+                     corpus.Contains("Helio", StringComparison.OrdinalIgnoreCase) ||
+                     corpus.Contains("Unisoc", StringComparison.OrdinalIgnoreCase) ||
+                     corpus.Contains("UMS9", StringComparison.OrdinalIgnoreCase) ||
+                     corpus.Contains("UMS512", StringComparison.OrdinalIgnoreCase) ||
+                     corpus.Contains("SC9832", StringComparison.OrdinalIgnoreCase) ||
+                     corpus.Contains("Spreadtrum", StringComparison.OrdinalIgnoreCase))
             {
                 gpu = GpuFamilyKind.Mali;
             }
@@ -1034,13 +1040,17 @@ namespace UltraOptimizer
                 driverEnv = ReadEnv("TML_RENDERER");
             string gles3Env = ReadEnv("FNA3D_OPENGL_FORCE_ES3");
             string mojoProfileEnv = ReadEnv("FNA3D_MOJOSHADER_PROFILE");
+            string openglDriverEnv = ReadEnv("FNA3D_OPENGL_DRIVER");
+            string openglLibEnv = ReadEnv("FNA3D_OPENGL_LIBRARY");
 
             string rendererText = JoinNonEmpty(fna.Renderer, fna.GpuProfileLine, hwCorpus);
             if (ContainsAnyBounded(rendererText, SoftwareRendererTokens))
                 return RendererBackendKind.Software;
 
             if (rendererText.Contains("ANGLE", StringComparison.OrdinalIgnoreCase) ||
-                driverEnv.Contains("ANGLE", StringComparison.OrdinalIgnoreCase))
+                driverEnv.Contains("ANGLE", StringComparison.OrdinalIgnoreCase) ||
+                openglDriverEnv.Contains("ANGLE", StringComparison.OrdinalIgnoreCase) ||
+                openglLibEnv.Contains("ANGLE", StringComparison.OrdinalIgnoreCase))
             {
                 return RendererBackendKind.ANGLE;
             }
@@ -1223,7 +1233,7 @@ namespace UltraOptimizer
             // Qualcomm Kryo / Oryon (0x51)
             if (implementer == 0x51)
             {
-                if (part == 0x001)
+                if (part >= 0x001 && part <= 0x008)
                 {
                     topo.HasPrimeCores = true;
                     topo.HasBigCores = true;

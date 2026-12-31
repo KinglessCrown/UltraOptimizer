@@ -405,6 +405,11 @@ Configs: {
 			Tooltip: On by default (recommended on tML Pocket Launcher): automatically yields overlapping hooks when MobilePerfSuite is detected. Turning Off forces both optimizers to run together, which can cause conflicts or visual glitches.
 		}
 
+		YieldToPerformanceFixes: {
+			Label: Yield to Performance Fixes (Reload)
+			Tooltip: On by default (recommended when Performance Fixes is installed): yields overlapping UI, text, render-target, and shader-warmup hooks to Performance Fixes. Turn Off to let UltraOptimizer run its own hooks directly (may cause conflicts or double optimization).
+		}
+
 		ShowCompatibilityHints: {
 			Label: Mod Compatibility Hints
 			Tooltip: Shows a one-time chat note on world join if overlapping optimizer or cleanup mods are detected.

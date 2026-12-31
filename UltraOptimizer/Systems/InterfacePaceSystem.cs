@@ -32,7 +32,7 @@ namespace UltraOptimizer.Systems
             if (OptimizerCache.ShouldYieldUiHooks)
             {
                 var partners = new List<string>(3);
-                if (OptimizerCache.AutoYieldToOtherOptimizers && OptimizerCache.HasPerformanceFixes)
+                if (OptimizerCache.ShouldYieldToPF)
                     partners.Add("PerformanceFixes");
                 if (OptimizerCache.AutoYieldToOtherOptimizers && OptimizerCache.HasHighFpsSupport)
                     partners.Add("HighFPSSupport");

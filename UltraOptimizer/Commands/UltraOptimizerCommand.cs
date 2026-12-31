@@ -1054,6 +1054,13 @@ namespace UltraOptimizer.Commands
                             WarnColor);
                     }
 
+                    if (OptimizerCache.HasPerformanceFixes && !OptimizerCache.YieldToPerformanceFixes)
+                    {
+                        caller.Reply(
+                            "[UltraOptimizer] WARNING - PerformanceFixes override is ON (YieldToPerformanceFixes=Off): running both optimizers can cause double optimization, visual glitches, or conflicts.",
+                            WarnColor);
+                    }
+
                     if (OptimizerCache.DetectedIncompatibleMods.Length > 0)
                     {
                         caller.Reply(

@@ -266,7 +266,8 @@ namespace UltraOptimizer
                 BossesAndAdvanced.BossRenderTargetCadence != next.BossesAndAdvanced.BossRenderTargetCadence ||
                 BossesAndAdvanced.CullOffscreenBossLighting != next.BossesAndAdvanced.CullOffscreenBossLighting ||
                 BossesAndAdvanced.ThrottleBossSoundSpam != next.BossesAndAdvanced.ThrottleBossSoundSpam ||
-                BossesAndAdvanced.YieldToMobilePerfSuite != next.BossesAndAdvanced.YieldToMobilePerfSuite;
+                BossesAndAdvanced.YieldToMobilePerfSuite != next.BossesAndAdvanced.YieldToMobilePerfSuite ||
+                BossesAndAdvanced.YieldToPerformanceFixes != next.BossesAndAdvanced.YieldToPerformanceFixes;
         }
 
         [Header("QuickProfiles")]
@@ -482,6 +483,10 @@ namespace UltraOptimizer
         public bool YieldToMobilePerfSuite { get; set; } = true;
 
         [DefaultValue(true)]
+        [ReloadRequired]
+        public bool YieldToPerformanceFixes { get; set; } = true;
+
+        [DefaultValue(true)]
         public bool ShowCompatibilityHints { get; set; } = true;
 
         internal BossesAndAdvancedSettings Clone() => (BossesAndAdvancedSettings)MemberwiseClone();
@@ -504,6 +509,7 @@ namespace UltraOptimizer
                 FrameSkipAntiSpiral == o.FrameSkipAntiSpiral &&
                 AutoFixHighFpsMobileTileGlitches == o.AutoFixHighFpsMobileTileGlitches &&
                 YieldToMobilePerfSuite == o.YieldToMobilePerfSuite &&
+                YieldToPerformanceFixes == o.YieldToPerformanceFixes &&
                 ShowCompatibilityHints == o.ShowCompatibilityHints;
         }
 
@@ -525,6 +531,7 @@ namespace UltraOptimizer
             hc.Add(FrameSkipAntiSpiral);
             hc.Add(AutoFixHighFpsMobileTileGlitches);
             hc.Add(YieldToMobilePerfSuite);
+            hc.Add(YieldToPerformanceFixes);
             hc.Add(ShowCompatibilityHints);
             return hc.ToHashCode();
         }

@@ -1012,6 +1012,7 @@ namespace UltraOptimizer.Systems
 
                 MethodInfo[] allMethods = utilType.GetMethods(sFlags);
                 int patchedMethods = 0;
+                string externalRewriter = null;
                 for (int mIdx = 0; mIdx < allMethods.Length; mIdx++)
                 {
                     MethodInfo candidate = allMethods[mIdx];
@@ -1041,6 +1042,10 @@ namespace UltraOptimizer.Systems
                             {
                                 getDataCount++;
                                 getDataIndex = i;
+                            }
+                            else if (externalRewriter == null)
+                            {
+                                externalRewriter = TryIdentifyExternalLazyTexPatch(ins);
                             }
                         }
 
@@ -1081,6 +1086,12 @@ namespace UltraOptimizer.Systems
 
                 if (patchedMethods == 0)
                 {
+                    if (!string.IsNullOrEmpty(externalRewriter))
+                    {
+                        PatchHealthRegistry.RecordYielded("Infernum.MetaballMaskCache", "InfernumMode", externalRewriter);
+                        return 0;
+                    }
+
                     group.Rollback("Infernum.MetaballMaskCache", "InfernumMode", "CreateMetaballsFromTexture IL pattern changed", Mod);
                     return 0;
                 }
@@ -1092,6 +1103,28 @@ namespace UltraOptimizer.Systems
                 group.Rollback("Infernum.MetaballMaskCache", "InfernumMode", ex.Message, Mod);
                 return 0;
             }
+        }
+
+        private static string TryIdentifyExternalLazyTexPatch(Instruction ins)
+        {
+            if (ins == null || (ins.OpCode != OpCodes.Call && ins.OpCode != OpCodes.Callvirt))
+                return null;
+            if (ins.Operand is not MethodReference mr || mr.DeclaringType == null)
+                return null;
+            string typeName = mr.DeclaringType.FullName ?? string.Empty;
+            string scopeName = mr.DeclaringType.Scope?.Name ?? string.Empty;
+            if (typeName.Contains("MobileLauncher", StringComparison.OrdinalIgnoreCase) ||
+                typeName.Contains("MobilePerf", StringComparison.OrdinalIgnoreCase) ||
+                scopeName.Contains("MobileLauncher", StringComparison.OrdinalIgnoreCase))
+            {
+                return "MobilePerfLazyTex";
+            }
+            if (typeName.Contains("PerformanceFixes", StringComparison.OrdinalIgnoreCase) ||
+                scopeName.Contains("PerformanceFixes", StringComparison.OrdinalIgnoreCase))
+            {
+                return "PerformanceFixes";
+            }
+            return null;
         }
 
         private static bool IsSingleArgTexture2DGetDataColor(Instruction ins)

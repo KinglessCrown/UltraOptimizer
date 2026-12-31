@@ -266,8 +266,9 @@ namespace UltraOptimizer.Systems
                 }
             }
 
-            // Yield shader warmup when MobilePerfSuite's ShaderWarmupPatch is active
+            // Yield shader warmup when MobilePerfSuite or PerformanceFixes is active (respects YieldToPerformanceFixes)
             if (!OptimizerCache.ShouldCooperateWithMobilePerf &&
+                !OptimizerCache.ShouldYieldToPF &&
                 _modEffects.TryGetValue(modName, out Effect[] effects))
             {
                 for (int i = 0; i < effects.Length; i++)
@@ -317,7 +318,9 @@ namespace UltraOptimizer.Systems
             }
 
             // Budgeted shader warmup (max 1 effect every 2 ticks, standalone only)
-            if (_effectQueue.Count > 0 && (tick & 1u) == 0u && !OptimizerCache.ShouldCooperateWithMobilePerf)
+            if (_effectQueue.Count > 0 && (tick & 1u) == 0u &&
+                !OptimizerCache.ShouldCooperateWithMobilePerf &&
+                !OptimizerCache.ShouldYieldToPF)
             {
                 if ((Stopwatch.GetTimestamp() - startTs) / freqMs < MaxFrameBudgetMs)
                 {
