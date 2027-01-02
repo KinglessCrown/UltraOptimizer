@@ -71,7 +71,10 @@ namespace UltraOptimizer.Systems
         private static Hook _npcDrawEffectsHook;
         private static Hook _npcWormPreDrawHook;
         private static Hook _npcWormPostDrawHook;
-        private static bool _pendingNpcDrawEffectsAttach;
+        private static bool _wormDirectHookAttached;
+        private static bool _wormDirectFaulted;
+        private static bool _npcDrawEffectsAttachAttempted;
+        private static bool _npcWormFallbackAttachAttempted;
 
         // 0 = unknown, 1 = cullable off-screen worm body/tail segment, 2 = never cull (head/limb/normal)
         private static byte[] _wormSegmentCullCache = Array.Empty<byte>();
@@ -100,34 +103,49 @@ namespace UltraOptimizer.Systems
             _wormSegmentCullCache = NPCLoader.NPCCount > 0 ? new byte[NPCLoader.NPCCount] : Array.Empty<byte>();
             _npcWormCulledFrame = new uint[Math.Max(Main.maxNPCs + 1, 201)];
             _npcDrawFrameId = 1u;
+            _wormDirectFaulted = false;
+            _npcDrawEffectsAttachAttempted = false;
+            _npcWormFallbackAttachAttempted = false;
+
+            if (!_wormDirectHookAttached)
+            {
+                try
+                {
+                    On_Main.DrawNPCDirect += OnDrawNPCDirectWormCull;
+                    _wormDirectHookAttached = true;
+                    PatchHealthRegistry.RecordActive("Vanilla.WormDirectCull", "Terraria", 1);
+                }
+                catch (Exception ex)
+                {
+                    _wormDirectHookAttached = false;
+                    PatchHealthRegistry.RecordAutoDisabled("Vanilla.WormDirectCull", "Terraria", ex.Message, Mod);
+                }
+            }
 
             int afterimageHooks = SetupCalamityAfterimageGuards();
 
-            if (OptimizerCache.ShouldCooperateWithMobilePerf)
+            if (!OptimizerCache.ShouldCooperateWithMobilePerf)
             {
-                // Defer to first Main Thread world tick at priority 950 so MobilePerfSuite's
-                // EntityHookDispatchPatch (priority 903) keeps its full flattened NPC hook tables.
-                _pendingNpcDrawEffectsAttach = true;
-            }
-            else
-            {
-                _pendingNpcDrawEffectsAttach = false;
-                AttachNpcHooks();
+                if (OptimizerCache.EffectiveNpcDebuffEffects != DebuffFxThrottleMode.Vanilla)
+                    TryAttachNpcDrawEffectsHook();
+                if (!_wormDirectHookAttached)
+                    TryAttachNpcWormFallbackHooks();
             }
 
-            if (afterimageHooks > 0 || _npcDrawEffectsHook != null || _npcWormPreDrawHook != null || _pendingNpcDrawEffectsAttach)
+            if (afterimageHooks > 0 || _wormDirectHookAttached || _npcDrawEffectsHook != null || _npcWormPreDrawHook != null)
             {
-                string npcState = _pendingNpcDrawEffectsAttach
-                    ? "deferred(priority950)"
-                    : $"debuff={_npcDrawEffectsHook != null},wormCull={_npcWormPreDrawHook != null},wormPostSkip={_npcWormPostDrawHook != null}";
+                string debuffState = _npcDrawEffectsHook != null ? "active" : "lazy(on-demand)";
+                string wormState = _wormDirectHookAttached
+                    ? "DrawNPCDirect(early)"
+                    : (_npcWormPreDrawHook != null ? "NPCLoader(fallback)" : "deferred-fallback");
                 Mod.Logger.Info(
-                    $"AfterimageAndDebuffOpt: active (calamityAfterimages={afterimageHooks}, npcHooks={npcState}).");
+                    $"AfterimageAndDebuffOpt: active (calamityAfterimages={afterimageHooks}, wormCull={wormState}, npcDebuffHook={debuffState}).");
             }
         }
 
         public override void ModifyTransformMatrix(ref SpriteViewMatrix Transform)
         {
-            if (Main.dedServ)
+            if (Main.dedServ || _wormDirectHookAttached)
                 return;
 
             unchecked
@@ -147,38 +165,52 @@ namespace UltraOptimizer.Systems
             if (Main.dedServ || Main.gameMenu)
                 return;
 
-            if (_pendingNpcDrawEffectsAttach)
+            if (!_npcDrawEffectsAttachAttempted &&
+                _npcDrawEffectsHook == null &&
+                OptimizerCache.ConfigLoaded &&
+                OptimizerCache.EffectiveNpcDebuffEffects != DebuffFxThrottleMode.Vanilla)
             {
-                _pendingNpcDrawEffectsAttach = false;
-                AttachNpcHooks();
+                TryAttachNpcDrawEffectsHook();
+            }
+
+            if (!_wormDirectHookAttached &&
+                !_npcWormFallbackAttachAttempted &&
+                _npcWormPreDrawHook == null)
+            {
+                TryAttachNpcWormFallbackHooks();
             }
         }
 
-        private void AttachNpcHooks()
+        private void TryAttachNpcDrawEffectsHook()
         {
-            if (_npcDrawEffectsHook == null)
+            _npcDrawEffectsAttachAttempted = true;
+            if (_npcDrawEffectsHook != null)
+                return;
+
+            try
             {
-                try
+                MethodInfo drawEffects = typeof(NPCLoader).GetMethod(
+                    "DrawEffects",
+                    BindingFlags.Static | BindingFlags.Public,
+                    null,
+                    new[] { typeof(NPC), typeof(Color).MakeByRefType() },
+                    null);
+                if (drawEffects != null && drawEffects.ReturnType == typeof(void))
                 {
-                    MethodInfo drawEffects = typeof(NPCLoader).GetMethod(
-                        "DrawEffects",
-                        BindingFlags.Static | BindingFlags.Public,
-                        null,
-                        new[] { typeof(NPC), typeof(Color).MakeByRefType() },
-                        null);
-                    if (drawEffects != null && drawEffects.ReturnType == typeof(void))
-                    {
-                        var order = new DetourConfig("UltraOptimizer.NpcDebuffThrottle", priority: 950);
-                        _npcDrawEffectsHook = new Hook(drawEffects, (HookNpcDrawEffects)OnNpcDrawEffects, order);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Mod.Logger.Warn($"AfterimageAndDebuffOpt NPCLoader.DrawEffects hook skipped: {ex.Message}");
-                    _npcDrawEffectsHook = null;
+                    var order = new DetourConfig("UltraOptimizer.NpcDebuffThrottle", priority: 950);
+                    _npcDrawEffectsHook = new Hook(drawEffects, (HookNpcDrawEffects)OnNpcDrawEffects, order);
                 }
             }
+            catch (Exception ex)
+            {
+                Mod.Logger.Warn($"AfterimageAndDebuffOpt NPCLoader.DrawEffects hook skipped: {ex.Message}");
+                _npcDrawEffectsHook = null;
+            }
+        }
 
+        private void TryAttachNpcWormFallbackHooks()
+        {
+            _npcWormFallbackAttachAttempted = true;
             if (_npcWormPreDrawHook == null)
             {
                 try
@@ -284,6 +316,64 @@ namespace UltraOptimizer.Systems
                 cache[type] = isWormBody ? (byte)1 : (byte)2;
 
             return isWormBody;
+        }
+
+        private static bool ShouldSkipOffscreenWormDirect(NPC rCurrentNPC, Vector2 screenPos)
+        {
+            if (!OptimizerCache.ActiveWormSegmentCull || rCurrentNPC == null || Main.gameMenu)
+                return false;
+
+            if (!IsOffscreenCullableWormBody(rCurrentNPC))
+                return false;
+
+            // Preserve custom offscreen RT/clone passes (e.g. Odd Mushroom clones, BossChecklist previews, dismemberment RTs)
+            Vector2 mainScreen = Main.screenPosition;
+            if (Math.Abs(screenPos.X - mainScreen.X) > 4f || Math.Abs(screenPos.Y - mainScreen.Y) > 4f)
+                return false;
+
+            float x = rCurrentNPC.position.X;
+            float y = rCurrentNPC.position.Y;
+            if (x + rCurrentNPC.width < OptimizerCache.NpcMinX ||
+                x > OptimizerCache.NpcMaxX ||
+                y + rCurrentNPC.height < OptimizerCache.NpcMinY ||
+                y > OptimizerCache.NpcMaxY)
+            {
+                if (rCurrentNPC.nameOver > 0f)
+                    rCurrentNPC.nameOver = 0f;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void OnDrawNPCDirectWormCull(
+            On_Main.orig_DrawNPCDirect orig,
+            Main self,
+            SpriteBatch mySpriteBatch,
+            NPC rCurrentNPC,
+            bool behindTiles,
+            Vector2 screenPos)
+        {
+            bool skip = false;
+            if (!_wormDirectFaulted)
+            {
+                try
+                {
+                    skip = ShouldSkipOffscreenWormDirect(rCurrentNPC, screenPos);
+                }
+                catch (Exception ex)
+                {
+                    _wormDirectFaulted = true;
+                    PatchHealthRegistry.RecordRuntimeTrip(
+                        "Vanilla.WormDirectCull",
+                        "Terraria",
+                        ex.Message,
+                        ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
+                }
+            }
+
+            if (!skip)
+                orig(self, mySpriteBatch, rCurrentNPC, behindTiles, screenPos);
         }
 
         private static bool OnNpcPreDrawWormCull(OrigNpcPreDraw orig, NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
@@ -490,7 +580,15 @@ namespace UltraOptimizer.Systems
 
         public override void Unload()
         {
-            _pendingNpcDrawEffectsAttach = false;
+            if (_wormDirectHookAttached)
+            {
+                On_Main.DrawNPCDirect -= OnDrawNPCDirectWormCull;
+                _wormDirectHookAttached = false;
+            }
+            _wormDirectFaulted = false;
+            _npcDrawEffectsAttachAttempted = false;
+            _npcWormFallbackAttachAttempted = false;
+
             if (_npcDrawEffectsHook != null)
             {
                 try { _npcDrawEffectsHook.Dispose(); } catch { }

@@ -636,7 +636,7 @@ namespace UltraOptimizer.Commands
                     if (args.Length < 2)
                     {
                         caller.Reply(
-                            $"[UltraOptimizer AB] Usage: /{prefix} ab <feature|suite|stop> [secsPerPhase] (features: parallax, afterimages, debuff, lightrate, gore, bosssky, effectres, dustlight, hidedust, swingfx, weaponcap, fargotrails, lumshaders, storm, dmgmerge).",
+                            $"[UltraOptimizer AB] Usage: /{prefix} ab <feature|suite|stop> [secsPerPhase] (features: parallax, afterimages, debuff, lightrate, gore, bosssky, effectres, dustlight, hidedust, swingfx, weaponcap, fargotrails, lumshaders, storm, dmgmerge, cull).",
                             AccentColor);
                         return;
                     }

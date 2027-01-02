@@ -143,66 +143,84 @@ namespace UltraOptimizer.Systems
             }
 
             if (OptimizerCache.AggregateDamageNumbers &&
-                OptimizerCache.ConfigLoaded &&
-                !dramatic &&
-                !Main.gameMenu &&
-                !string.IsNullOrEmpty(text) &&
-                int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int amount) &&
-                amount != 0)
+                OptimizerCache.ConfigLoaded)
             {
-                long bx = (location.X + (location.Width >> 1)) >> 6;
-                long by = (location.Y + (location.Height >> 1)) >> 6;
-                long key = (bx * 1000003L) ^ (by * 9176L) ^ ((long)color.PackedValue << 1) ^ (dot ? 1L : 0L);
-                uint now = Main.GameUpdateCount;
-                CombatText[] texts = Main.combatText;
-
-                if (texts != null)
+                // Normalize negative hitbox extents before passing to vanilla CombatText.NewText, which calls
+                // Main.rand.Next(-(int)(dim * 0.5), (int)(dim * 0.5) + 1) and throws ArgumentOutOfRangeException
+                // on the main thread (leaking a half-initialized active slot) when Width <= -3 or Height <= -3.
+                if (location.Width < 0)
                 {
-                    for (int i = 0; i < _aggSlots.Length; i++)
-                    {
-                        ref DamageAggSlot slot = ref _aggSlots[i];
-                        if (slot.Key != key || slot.LastText == null || unchecked(slot.ExpiryTick - now) > 12u)
-                            continue;
+                    int w = location.Width == int.MinValue ? int.MaxValue : -location.Width;
+                    location.X = unchecked(location.X - w);
+                    location.Width = w;
+                }
+                if (location.Height < 0)
+                {
+                    int h = location.Height == int.MinValue ? int.MaxValue : -location.Height;
+                    location.Y = unchecked(location.Y - h);
+                    location.Height = h;
+                }
 
-                        int idx = slot.CombatTextIndex;
-                        if ((uint)idx < (uint)texts.Length)
+                if (!dramatic &&
+                    !Main.gameMenu &&
+                    !string.IsNullOrEmpty(text) &&
+                    int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int amount) &&
+                    amount != 0)
+                {
+                    long bx = (location.X + (location.Width >> 1)) >> 6;
+                    long by = (location.Y + (location.Height >> 1)) >> 6;
+                    long key = (bx * 1000003L) ^ (by * 9176L) ^ ((long)color.PackedValue << 1) ^ (dot ? 1L : 0L);
+                    uint now = Main.GameUpdateCount;
+                    CombatText[] texts = Main.combatText;
+
+                    if (texts != null)
+                    {
+                        for (int i = 0; i < _aggSlots.Length; i++)
                         {
-                            CombatText ct = texts[idx];
-                            if (ct != null && ct.active && ReferenceEquals(ct.text, slot.LastText))
+                            ref DamageAggSlot slot = ref _aggSlots[i];
+                            if (slot.Key != key || slot.LastText == null || unchecked(slot.ExpiryTick - now) > 12u)
+                                continue;
+
+                            int idx = slot.CombatTextIndex;
+                            if ((uint)idx < (uint)texts.Length)
                             {
-                                slot.Total += amount;
-                                slot.ExpiryTick = now + 12u;
-                                string merged = slot.Total.ToString(CultureInfo.InvariantCulture);
-                                slot.LastText = merged;
-                                ct.text = merged;
-                                if (ct.lifeTime < 40)
-                                    ct.lifeTime = 40;
-                                return idx;
+                                CombatText ct = texts[idx];
+                                if (ct != null && ct.active && ReferenceEquals(ct.text, slot.LastText))
+                                {
+                                    slot.Total += amount;
+                                    slot.ExpiryTick = now + 12u;
+                                    string merged = slot.Total.ToString(CultureInfo.InvariantCulture);
+                                    slot.LastText = merged;
+                                    ct.text = merged;
+                                    if (ct.lifeTime < 40)
+                                        ct.lifeTime = 40;
+                                    return idx;
+                                }
                             }
+
+                            slot.LastText = null;
+                            break;
                         }
-
-                        slot.LastText = null;
-                        break;
                     }
-                }
 
-                int spawnedIdx = orig(location, color, text, dramatic, dot);
-                if (texts != null && (uint)spawnedIdx < (uint)texts.Length)
-                {
-                    CombatText spawned = texts[spawnedIdx];
-                    if (spawned != null && spawned.active)
+                    int spawnedIdx = orig(location, color, text, dramatic, dot);
+                    if (texts != null && (uint)spawnedIdx < (uint)texts.Length)
                     {
-                        ref DamageAggSlot dst = ref _aggSlots[_aggWriteCursor & 31];
-                        _aggWriteCursor++;
-                        dst.Key = key;
-                        dst.CombatTextIndex = spawnedIdx;
-                        dst.Total = amount;
-                        dst.ExpiryTick = now + 12u;
-                        dst.LastText = spawned.text;
+                        CombatText spawned = texts[spawnedIdx];
+                        if (spawned != null && spawned.active)
+                        {
+                            ref DamageAggSlot dst = ref _aggSlots[_aggWriteCursor & 31];
+                            _aggWriteCursor++;
+                            dst.Key = key;
+                            dst.CombatTextIndex = spawnedIdx;
+                            dst.Total = amount;
+                            dst.ExpiryTick = now + 12u;
+                            dst.LastText = spawned.text;
+                        }
                     }
-                }
 
-                return spawnedIdx;
+                    return spawnedIdx;
+                }
             }
 
             return orig(location, color, text, dramatic, dot);

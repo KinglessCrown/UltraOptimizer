@@ -37,7 +37,8 @@ namespace UltraOptimizer.Systems
             FargoTrails,
             LumShaders,
             StormAndRain,
-            DamageMerge
+            DamageMerge,
+            OffscreenCull
         }
 
         private struct SavedSnapshot
@@ -57,6 +58,7 @@ namespace UltraOptimizer.Systems
             public LuminanceShaderMode LuminanceShaders;
             public bool OptimizeStormAndRain;
             public bool AggregateDamageNumbers;
+            public bool OffscreenEntityCulling;
             public bool EnableAdaptiveStressMode;
         }
 
@@ -201,7 +203,7 @@ namespace UltraOptimizer.Systems
         {
             if (!TryParseFeature(featureName, out FeatureId id))
             {
-                reply = "[UltraOptimizer AB] Unknown feature. Options: parallax, afterimages, debuff, lightrate, gore, bosssky, effectres, dustlight, hidedust, swingfx, weaponcap, fargotrails, lumshaders, suite.";
+                reply = "[UltraOptimizer AB] Unknown feature. Options: parallax, afterimages, debuff, lightrate, gore, bosssky, effectres, dustlight, hidedust, swingfx, weaponcap, fargotrails, lumshaders, storm, dmgmerge, cull, suite.";
                 return false;
             }
 
@@ -288,6 +290,7 @@ namespace UltraOptimizer.Systems
                 LuminanceShaders = OptimizerCache.LuminanceShaders,
                 OptimizeStormAndRain = OptimizerCache.OptimizeStormAndRain,
                 AggregateDamageNumbers = OptimizerCache.AggregateDamageNumbers,
+                OffscreenEntityCulling = OptimizerCache.OffscreenEntityCulling,
                 EnableAdaptiveStressMode = OptimizerCache.EnableAdaptiveStressMode
             };
         }
@@ -309,6 +312,7 @@ namespace UltraOptimizer.Systems
             OptimizerCache.LuminanceShaders = _saved.LuminanceShaders;
             OptimizerCache.OptimizeStormAndRain = _saved.OptimizeStormAndRain;
             OptimizerCache.AggregateDamageNumbers = _saved.AggregateDamageNumbers;
+            OptimizerCache.OffscreenEntityCulling = _saved.OffscreenEntityCulling;
             OptimizerCache.EnableAdaptiveStressMode = _saved.EnableAdaptiveStressMode;
             OptimizerCache.BumpConfigRevision();
             OptimizerCache.PendingGraphicsSync = true;
@@ -536,6 +540,9 @@ namespace UltraOptimizer.Systems
                 case FeatureId.DamageMerge:
                     OptimizerCache.AggregateDamageNumbers = enabled;
                     break;
+                case FeatureId.OffscreenCull:
+                    OptimizerCache.OffscreenEntityCulling = enabled;
+                    break;
             }
 
             OptimizerCache.BumpConfigRevision();
@@ -561,6 +568,7 @@ namespace UltraOptimizer.Systems
             FeatureId.LumShaders => "LuminanceShaders",
             FeatureId.StormAndRain => "OptimizeStormAndRain",
             FeatureId.DamageMerge => "AggregateDamageNumbers",
+            FeatureId.OffscreenCull => "OffscreenEntityCulling",
             _ => id.ToString()
         };
 
@@ -635,6 +643,11 @@ namespace UltraOptimizer.Systems
                 case "mergetext":
                 case "aggdmg":
                     id = FeatureId.DamageMerge;
+                    return true;
+                case "cull":
+                case "wormcull":
+                case "offscreencull":
+                    id = FeatureId.OffscreenCull;
                     return true;
                 default:
                     id = FeatureId.Parallax;

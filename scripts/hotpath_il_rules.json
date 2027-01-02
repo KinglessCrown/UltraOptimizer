@@ -72,6 +72,10 @@
     {
       "type": "UltraOptimizer.Systems.StormAndRainOptimizerSystem",
       "methods": ["OnMakeRain", "OnRainUpdate"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.AfterimageAndDebuffOptimizerSystem",
+      "methods": ["ShouldSkipOffscreenWormDirect", "OnNpcPreDrawWormCull", "OnNpcPostDrawWormSkip", "OnNpcDrawEffects"]
     }
   ]
 }
