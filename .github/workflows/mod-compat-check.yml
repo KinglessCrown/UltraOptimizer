@@ -4,6 +4,18 @@ on:
   schedule:
     # Weekly Monday 04:00 UTC check against live Steam Workshop target mods
     - cron: "0 4 * * 1"
+  workflow_call:
+    inputs:
+      mod_filter:
+        description: "Optional comma-separated modName list (blank = check all)"
+        required: false
+        default: ""
+        type: string
+      strict_missing:
+        description: "Fail the run if any target mod fails to download from Steam Workshop"
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       mod_filter:
@@ -38,7 +50,7 @@ permissions:
 
 concurrency:
   group: mod-compat-check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   verify-mod-contracts:

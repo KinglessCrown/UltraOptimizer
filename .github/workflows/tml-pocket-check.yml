@@ -4,6 +4,18 @@ on:
   schedule:
     # Weekly Monday 04:30 UTC check against live FireworkSky/tML-Pocket-Patches
     - cron: "30 4 * * 1"
+  workflow_call:
+    inputs:
+      pocket_ref:
+        description: "Optional branch/tag/commit in FireworkSky/tML-Pocket-Patches (blank = default branch HEAD)"
+        required: false
+        default: ""
+        type: string
+      fail_on_new:
+        description: "Fail the run if any new tML-Pocket hooks, PerfConfig options, or patch files appear vs baseline"
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       pocket_ref:
@@ -36,7 +48,7 @@ permissions:
 
 concurrency:
   group: tml-pocket-check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   check-tml-pocket:
