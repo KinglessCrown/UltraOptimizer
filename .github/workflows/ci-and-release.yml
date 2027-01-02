@@ -258,10 +258,11 @@ jobs:
           VER="${{ needs.audit-build-test.outputs.version }}"
           TMOD="dist/UltraOptimizer-v${VER}.tmod"
           ZIP="dist/UltraOptimizer-v${VER}.zip"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$TMOD" "$ZIP" --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$TMOD" "$ZIP" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" "$TMOD" "$ZIP" \
+              --repo "$GITHUB_REPOSITORY" \
               --title "UltraOptimizer ${TAG}" \
               --generate-notes
           fi
