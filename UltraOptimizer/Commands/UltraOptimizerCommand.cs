@@ -15,7 +15,7 @@ namespace UltraOptimizer.Commands
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "uo";
-        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | patches | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
+        public override string Usage => "/uo <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | patches | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | dmgmerge | storm | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
         public override string Description => $"Quick runtime toggles and help for UltraOptimizer {GetVersionTag()}.";
 
         internal static string GetVersionTag()
@@ -195,6 +195,65 @@ namespace UltraOptimizer.Commands
 
                     caller.Reply(
                         $"[UltraOptimizer] Hide Combat Text is now {(OptimizerCache.HideCombatText ? "ON (damage numbers hidden)" : "OFF (normal combat text)")}.",
+                        Color.LightGreen);
+                    break;
+                }
+
+                case "dmgmerge":
+                case "mergetext":
+                case "aggregatedmg":
+                case "aggdmg":
+                {
+                    if (args.Length >= 2)
+                    {
+                        string v = args[1].Trim().ToLowerInvariant();
+                        if (v == "on" || v == "true" || v == "1")
+                            OptimizerCache.AggregateDamageNumbers = true;
+                        else if (v == "off" || v == "false" || v == "0")
+                            OptimizerCache.AggregateDamageNumbers = false;
+                        else
+                        {
+                            caller.Reply($"[UltraOptimizer] Use /{prefix} dmgmerge [on|off] (or no arg to toggle).", Color.OrangeRed);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        OptimizerCache.AggregateDamageNumbers = !OptimizerCache.AggregateDamageNumbers;
+                    }
+
+                    OptimizerCache.BumpConfigRevision();
+                    caller.Reply(
+                        $"[UltraOptimizer] Merge Rapid Damage Numbers is now {(OptimizerCache.AggregateDamageNumbers ? "ON (bucketed non-crit sum)" : "OFF (normal damage popups)")}.",
+                        Color.LightGreen);
+                    break;
+                }
+
+                case "storm":
+                case "rain":
+                case "lightning":
+                {
+                    if (args.Length >= 2)
+                    {
+                        string v = args[1].Trim().ToLowerInvariant();
+                        if (v == "on" || v == "true" || v == "1")
+                            OptimizerCache.OptimizeStormAndRain = true;
+                        else if (v == "off" || v == "false" || v == "0")
+                            OptimizerCache.OptimizeStormAndRain = false;
+                        else
+                        {
+                            caller.Reply($"[UltraOptimizer] Use /{prefix} storm [on|off] (or no arg to toggle).", Color.OrangeRed);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        OptimizerCache.OptimizeStormAndRain = !OptimizerCache.OptimizeStormAndRain;
+                    }
+
+                    OptimizerCache.BumpConfigRevision();
+                    caller.Reply(
+                        $"[UltraOptimizer] Smooth Lightning & Trim Off-Screen Rain is now {(OptimizerCache.OptimizeStormAndRain ? "ON" : "OFF (vanilla rain & lightning)")}.",
                         Color.LightGreen);
                     break;
                 }
@@ -577,7 +636,7 @@ namespace UltraOptimizer.Commands
                     if (args.Length < 2)
                     {
                         caller.Reply(
-                            $"[UltraOptimizer AB] Usage: /{prefix} ab <feature|suite|stop> [secsPerPhase] (features: parallax, afterimages, debuff, lightrate, gore, bosssky, effectres, dustlight, hidedust, swingfx, weaponcap, fargotrails, lumshaders).",
+                            $"[UltraOptimizer AB] Usage: /{prefix} ab <feature|suite|stop> [secsPerPhase] (features: parallax, afterimages, debuff, lightrate, gore, bosssky, effectres, dustlight, hidedust, swingfx, weaponcap, fargotrails, lumshaders, storm, dmgmerge).",
                             AccentColor);
                         return;
                     }
@@ -998,7 +1057,7 @@ namespace UltraOptimizer.Commands
                         ? $" | Mods={OptimizerCache.DetectedTotalModCount}(heavy={OptimizerCache.DetectedHeavyModCount})"
                         : string.Empty;
                     caller.Reply(
-                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}{cpuMhzTag}{ramTag}/{OptimizerCache.DetectedRendererBackend}{modsTag} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | FPS~{OptimizerCache.MeasuredFps:0} | Alloc~{OptimizerCache.MeasuredAllocMbPerSec:0.1}MB/s | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Targeted={(OptimizerCache.EnableTargetedThrottling ? "ON" : "OFF")} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, Rate={OptimizerCache.EffectiveLightingUpdateRate}({OptimizerCache.LightingUpdateRate}), {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}, Gore={OptimizerCache.EffectiveGoreDetail}({OptimizerCache.GoreDetail})) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | EffectRes={OptimizerCache.EffectiveEffectResolutionScale}({OptimizerCache.EffectResolutionScale}) | BossSky={OptimizerCache.EffectiveBossSkyMode} | Preload={(OptimizerCache.PreloadBossAssets ? "ON" : "OFF")}({statusPreloadedTex}t/{statusWarmedShaders}s) | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | OwnVis={OptimizerCache.OwnWeaponVisibility}% | MinionVis={OptimizerCache.MinionVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
+                        $"[UltraOptimizer] Profile={OptimizerCache.EffectiveProfileLabel} ({OptimizerCache.DeviceProfile}, {OptimizerCache.DetectedHardwareSummary}) | HW={OptimizerCache.DetectedGpuFamily}/{OptimizerCache.DetectedCpuTier}{cpuMhzTag}{ramTag}/{OptimizerCache.DetectedRendererBackend}{modsTag} | Particles={OptimizerCache.EffectiveParticleProfile}({OptimizerCache.ParticleProfile}) | FPS~{OptimizerCache.MeasuredFps:0} | Alloc~{OptimizerCache.MeasuredAllocMbPerSec:0.1}MB/s | Stress={OptimizerCache.AdaptiveStressLabel}/Tier={OptimizerCache.EffectiveProfileQualityTier} | Targeted={(OptimizerCache.EnableTargetedThrottling ? "ON" : "OFF")} | Boss={(OptimizerCache.AnyBossAlive ? "YES" : "NO")} | Light={Lighting.Mode}({OptimizerCache.EffectiveLightingOverride}/{OptimizerCache.LightingOverride}, Rate={OptimizerCache.EffectiveLightingUpdateRate}({OptimizerCache.LightingUpdateRate}), {OptimizerCache.LightingBrightness:0.00}x, DustLight={OptimizerCache.EffectiveDustLightingMode}({OptimizerCache.DustLightingMode}), Env={OptimizerCache.EffectiveEnvironmentDetail}, Gore={OptimizerCache.EffectiveGoreDetail}({OptimizerCache.GoreDetail})) | BGParallax={OptimizerCache.EffectiveBackgroundParallax}({OptimizerCache.BackgroundParallax}) | EffectRes={OptimizerCache.EffectiveEffectResolutionScale}({OptimizerCache.EffectResolutionScale}) | BossSky={OptimizerCache.EffectiveBossSkyMode} | Preload={(OptimizerCache.PreloadBossAssets ? "ON" : "OFF")}({statusPreloadedTex}t/{statusWarmedShaders}s) | Afterimages={OptimizerCache.EffectiveProjectileAfterimages}({OptimizerCache.ProjectileAfterimages}) | DebuffFX={OptimizerCache.EffectiveNpcDebuffEffects}({OptimizerCache.NpcDebuffEffects}) | HideDust={OptimizerCache.HideDust} ({dustState}) | HideBG={(OptimizerCache.HideBackground ? "ON" : "OFF")} | HideCT={(OptimizerCache.HideCombatText ? "ON" : "OFF")} | DmgMerge={(OptimizerCache.AggregateDamageNumbers ? "ON" : "OFF")} | Storm={(OptimizerCache.OptimizeStormAndRain ? "ON" : "OFF")} | BossRT={OptimizerCache.GetEffectiveBossRtCadence()}x | OwnVis={OptimizerCache.OwnWeaponVisibility}% | MinionVis={OptimizerCache.MinionVisibility}% | HideOtherProj={(OptimizerCache.HideOtherPlayerProjectiles ? "ON" : "OFF")} | WormCull={(OptimizerCache.ActiveWormSegmentCull ? "ON" : "OFF")} | HFS={hfsState}{rtState}{mpsState}",
                         AccentColor);
 
                     string mpsDetected = OptimizerCache.HasMobilePerfSuite ? "YES" : "NO";
@@ -1102,6 +1161,8 @@ namespace UltraOptimizer.Commands
             caller.Reply($"  /{prefix} bg - Toggle Hide Parallax Background ON/OFF (off by default)", HelpLineColor);
             caller.Reply($"  /{prefix} shake - Toggle Disable Mod Screenshake ON/OFF", HelpLineColor);
             caller.Reply($"  /{prefix} combattext [on|off] - Toggle Hide Damage & Combat Text", HelpLineColor);
+            caller.Reply($"  /{prefix} dmgmerge [on|off] - Toggle Merge Rapid Damage Numbers (non-crit bucketed sum)", HelpLineColor);
+            caller.Reply($"  /{prefix} storm [on|off] - Toggle Smooth Lightning & Trim Off-Screen Rain", HelpLineColor);
             caller.Reply($"  /{prefix} light [auto|off|color|white|retro|trippy|bosswhite|bossretro|bosstrippy] - Set Lighting Style Override", HelpLineColor);
             caller.Reply($"  /{prefix} lightrate [auto|full|half|third] - Set Tile Lighting Update Rate (60Hz/30Hz/20Hz)", HelpLineColor);
             caller.Reply($"  /{prefix} bright [1.00-1.06] - Cycle or set Ambient Brightness Boost (1.03 = Night Vision)", HelpLineColor);
@@ -1538,7 +1599,7 @@ namespace UltraOptimizer.Commands
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "ou";
-        public override string Usage => "/ou <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | patches | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
+        public override string Usage => "/ou <help | profile | particles | swingfx | weaponcap | bosscap | bosssky | effectres | preload | targeted | hotspots | patches | ab <feature|suite|stop> | fargo | fargotrails | dust | bossdust | gore | bg | shake | combattext | dmgmerge | storm | light | lightrate | bright | bosslight | bosssound | antispiral | ownvis <0-100> | minionvis <0-100> | otherproj | status>";
         public override string Description => $"Typo-friendly alias for /uo (UltraOptimizer {UltraOptimizerCommand.GetVersionTag()}).";
 
         public override void Action(CommandCaller caller, string input, string[] args)

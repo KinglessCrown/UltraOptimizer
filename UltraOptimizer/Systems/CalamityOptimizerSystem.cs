@@ -26,6 +26,7 @@ namespace UltraOptimizer.Systems
         private static ICalamityParticleKiller _safeParticleKiller;
         private static IParticlePoolTrimmer _legacyParticleTrimmer;
         private static IParticlePoolTrimmer[] _calamityMetaballPools = Array.Empty<IParticlePoolTrimmer>();
+        private static int _metaballTrimCursor;
         private static Action<int> _scalArenaTrim;
         private static Action _scalArenaClear;
 
@@ -466,11 +467,14 @@ namespace UltraOptimizer.Systems
                 }
             }
 
-            uint mbPeriod = (OptimizerCache.AnyBossAlive || OptimizerCache.AdaptiveStressActive || OptimizerCache.EffectiveIsUltraLow) ? 6u : 18u;
-            if (OptimizerCache.OptimizeCalamityMetaballs && tick % mbPeriod == 5 % mbPeriod)
+            // Spread 29-30 metaball pool trims in round-robin slices (5 pools/slice) so compaction never spikes 1% low
+            uint mbSlicePeriod = (OptimizerCache.AnyBossAlive || OptimizerCache.AdaptiveStressActive || OptimizerCache.EffectiveIsUltraLow) ? 1u : 3u;
+            if (OptimizerCache.OptimizeCalamityMetaballs && (mbSlicePeriod == 1u || tick % mbSlicePeriod == 1u))
             {
                 int mbCap = GetEffectiveCalamityMetaballCap();
-                if (_calamityMetaballPools.Length > 0)
+                int poolCount = _calamityMetaballPools.Length;
+                bool wrapped = poolCount == 0;
+                if (poolCount > 0)
                 {
                     bool cull = OptimizerCache.CullOffscreenCalamityParticles;
                     float minX = OptimizerCache.DustMinX - 180f;
@@ -478,11 +482,27 @@ namespace UltraOptimizer.Systems
                     float minY = OptimizerCache.DustMinY - 180f;
                     float maxY = OptimizerCache.DustMaxY + 180f;
 
-                    for (int i = 0; i < _calamityMetaballPools.Length; i++)
-                        _calamityMetaballPools[i].Trim(mbCap, cull, minX, maxX, minY, maxY);
+                    const int poolsPerSlice = 5;
+                    int cursor = _metaballTrimCursor;
+                    if ((uint)cursor >= (uint)poolCount)
+                        cursor = 0;
+
+                    int steps = Math.Min(poolsPerSlice, poolCount);
+                    for (int s = 0; s < steps; s++)
+                    {
+                        _calamityMetaballPools[cursor].Trim(mbCap, cull, minX, maxX, minY, maxY);
+                        cursor++;
+                        if (cursor >= poolCount)
+                        {
+                            cursor = 0;
+                            wrapped = true;
+                        }
+                    }
+                    _metaballTrimCursor = cursor;
                 }
 
-                _scalArenaTrim?.Invoke(mbCap);
+                if (wrapped)
+                    _scalArenaTrim?.Invoke(mbCap);
             }
         }
 
@@ -679,6 +699,7 @@ namespace UltraOptimizer.Systems
         {
             RestoreCalamityClientConfig();
             _lastBossState = false;
+            _metaballTrimCursor = 0;
         }
 
         public override void Unload()
@@ -688,6 +709,7 @@ namespace UltraOptimizer.Systems
             _safeParticleKiller = null;
             _legacyParticleTrimmer = null;
             _calamityMetaballPools = Array.Empty<IParticlePoolTrimmer>();
+            _metaballTrimCursor = 0;
             try { _scalArenaClear?.Invoke(); } catch { }
             _scalArenaTrim = null;
             _scalArenaClear = null;

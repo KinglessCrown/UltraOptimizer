@@ -363,6 +363,12 @@ namespace UltraOptimizer
         [DefaultValue(false)]
         public bool HideCombatText { get; set; } = false;
 
+        [DefaultValue(false)]
+        public bool OptimizeStormAndRain { get; set; } = false;
+
+        [DefaultValue(false)]
+        public bool AggregateDamageNumbers { get; set; } = false;
+
         [Header("$Mods.UltraOptimizer.Configs.Headers.WeaponEffects")]
         [DefaultValue(UniversalWeaponFxMode.Auto)]
         public UniversalWeaponFxMode UniversalWeaponFx { get; set; } = UniversalWeaponFxMode.Auto;
@@ -400,7 +406,9 @@ namespace UltraOptimizer
                 ProjectileAfterimages == o.ProjectileAfterimages &&
                 UniversalWeaponFx == o.UniversalWeaponFx &&
                 OptimizeFargoSouls == o.OptimizeFargoSouls &&
-                HideCombatText == o.HideCombatText;
+                HideCombatText == o.HideCombatText &&
+                OptimizeStormAndRain == o.OptimizeStormAndRain &&
+                AggregateDamageNumbers == o.AggregateDamageNumbers;
         }
 
         public override int GetHashCode()
@@ -422,6 +430,8 @@ namespace UltraOptimizer
             hc.Add(UniversalWeaponFx);
             hc.Add(OptimizeFargoSouls);
             hc.Add(HideCombatText);
+            hc.Add(OptimizeStormAndRain);
+            hc.Add(AggregateDamageNumbers);
             return hc.ToHashCode();
         }
     }

@@ -68,6 +68,10 @@
     {
       "type": "UltraOptimizer.Systems.VfxPlusPixelationBridge`2",
       "methods": ["HasAnyActiveTarget", "OnDrawTargets", "OnDrawDustTargets"]
+    },
+    {
+      "type": "UltraOptimizer.Systems.StormAndRainOptimizerSystem",
+      "methods": ["OnMakeRain", "OnRainUpdate"]
     }
   ]
 }

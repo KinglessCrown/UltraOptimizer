@@ -301,6 +301,16 @@ Configs: {
 			Tooltip: Opt-in (Off by default). Hides floating damage numbers and combat popup text to reduce screen clutter and text draw overhead. (/uo combattext)
 		}
 
+		OptimizeStormAndRain: {
+			Label: Smooth Lightning & Trim Off-Screen Rain
+			Tooltip: Opt-in (Off by default). Smooths single-frame thunderstorm lightning flashes to avoid full-screen sky-light hitches and retires far off-screen raindrops early without changing rain weather, fishing, or spawns. (/uo storm)
+		}
+
+		AggregateDamageNumbers: {
+			Label: Merge Rapid Damage Numbers
+			Tooltip: Opt-in (Off by default). Merges rapid non-crit integer damage popups in the same 64x64 world area into one running total to cut text draw clutter on multi-segment bosses and fast weapons. (/uo dmgmerge)
+		}
+
 		UniversalWeaponFx: {
 			Label: Weapon Trail & Swing FX
 			Tooltip: Controls friendly weapon trail length, swing dust, and stressed non-boss light bursts across all mods and vanilla. In Auto, stays Full Quality at healthy FPS and steps down smoothly near your Adaptive FPS Target (Off on Flagship/PC & Vanilla). (/uo swingfx)

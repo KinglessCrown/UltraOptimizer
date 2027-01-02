@@ -888,6 +888,21 @@
               ]
             }
           ]
+        },
+        {
+          "id": "CalamityOverhaul.RainveilAmbience",
+          "sourceFile": "UltraOptimizer/Systems/CalamityOverhaulOptimizerSystem.cs",
+          "optional": false,
+          "checks": [
+            {
+              "type": "CalamityOverhaul.Content.GameModes.BrutalMobs.Ambience.Rainveil.RainveilAmbience",
+              "methods": [{ "name": "Update", "isStatic": true, "returnType": "System.Void", "params": [] }]
+            },
+            {
+              "type": "CalamityOverhaul.Content.GameModes.BrutalMobs.Ambience.Rainveil.RainveilAmbienceSystem",
+              "methods": [{ "name": "ModifySunLightColor", "isStatic": false, "declaredOnly": true, "returnType": "System.Void", "params": ["Microsoft.Xna.Framework.Color&", "Microsoft.Xna.Framework.Color&"] }]
+            }
+          ]
         }
       ]
     },

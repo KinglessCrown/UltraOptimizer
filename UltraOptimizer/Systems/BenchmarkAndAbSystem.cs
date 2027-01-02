@@ -35,7 +35,9 @@ namespace UltraOptimizer.Systems
             SwingFx,
             WeaponCap,
             FargoTrails,
-            LumShaders
+            LumShaders,
+            StormAndRain,
+            DamageMerge
         }
 
         private struct SavedSnapshot
@@ -53,6 +55,8 @@ namespace UltraOptimizer.Systems
             public ProjDensityCapMode WeaponProjectileFxCap;
             public bool FargoDirectTrails;
             public LuminanceShaderMode LuminanceShaders;
+            public bool OptimizeStormAndRain;
+            public bool AggregateDamageNumbers;
             public bool EnableAdaptiveStressMode;
         }
 
@@ -282,6 +286,8 @@ namespace UltraOptimizer.Systems
                 WeaponProjectileFxCap = OptimizerCache.WeaponProjectileFxCap,
                 FargoDirectTrails = OptimizerCache.FargoDirectTrails,
                 LuminanceShaders = OptimizerCache.LuminanceShaders,
+                OptimizeStormAndRain = OptimizerCache.OptimizeStormAndRain,
+                AggregateDamageNumbers = OptimizerCache.AggregateDamageNumbers,
                 EnableAdaptiveStressMode = OptimizerCache.EnableAdaptiveStressMode
             };
         }
@@ -301,6 +307,8 @@ namespace UltraOptimizer.Systems
             OptimizerCache.WeaponProjectileFxCap = _saved.WeaponProjectileFxCap;
             OptimizerCache.FargoDirectTrails = _saved.FargoDirectTrails;
             OptimizerCache.LuminanceShaders = _saved.LuminanceShaders;
+            OptimizerCache.OptimizeStormAndRain = _saved.OptimizeStormAndRain;
+            OptimizerCache.AggregateDamageNumbers = _saved.AggregateDamageNumbers;
             OptimizerCache.EnableAdaptiveStressMode = _saved.EnableAdaptiveStressMode;
             OptimizerCache.BumpConfigRevision();
             OptimizerCache.PendingGraphicsSync = true;
@@ -522,6 +530,12 @@ namespace UltraOptimizer.Systems
                 case FeatureId.LumShaders:
                     OptimizerCache.LuminanceShaders = enabled ? LuminanceShaderMode.AlwaysSkip : LuminanceShaderMode.Keep;
                     break;
+                case FeatureId.StormAndRain:
+                    OptimizerCache.OptimizeStormAndRain = enabled;
+                    break;
+                case FeatureId.DamageMerge:
+                    OptimizerCache.AggregateDamageNumbers = enabled;
+                    break;
             }
 
             OptimizerCache.BumpConfigRevision();
@@ -545,6 +559,8 @@ namespace UltraOptimizer.Systems
             FeatureId.WeaponCap => "WeaponProjectileFxCap",
             FeatureId.FargoTrails => "FargoDirectTrails",
             FeatureId.LumShaders => "LuminanceShaders",
+            FeatureId.StormAndRain => "OptimizeStormAndRain",
+            FeatureId.DamageMerge => "AggregateDamageNumbers",
             _ => id.ToString()
         };
 
@@ -609,6 +625,16 @@ namespace UltraOptimizer.Systems
                 case "luminance":
                 case "shaders":
                     id = FeatureId.LumShaders;
+                    return true;
+                case "storm":
+                case "rain":
+                case "lightning":
+                    id = FeatureId.StormAndRain;
+                    return true;
+                case "dmgmerge":
+                case "mergetext":
+                case "aggdmg":
+                    id = FeatureId.DamageMerge;
                     return true;
                 default:
                     id = FeatureId.Parallax;

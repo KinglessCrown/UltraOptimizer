@@ -1301,18 +1301,18 @@ namespace UltraOptimizer.Systems
             if (!Main.gamePaused &&
                 !placingTileOrWall &&
                 _seaPrismCacheTick != 0 &&
-                unchecked(tick - _seaPrismCacheTick) < 15u &&
+                unchecked(tick - _seaPrismCacheTick) < 30u &&
                 x0 >= _seaPrismCacheX0 && y0 >= _seaPrismCacheY0 &&
                 x1 <= _seaPrismCacheX1 && y1 <= _seaPrismCacheY1)
             {
                 return;
             }
 
-            // Expand scanned box by 4 tiles on each side so small camera movement reuses the cache without rescanning
-            int sx0 = Math.Max(0, x0 - 4);
-            int sy0 = Math.Max(0, y0 - 4);
-            int sx1 = Math.Min(Main.maxTilesX - 1, x1 + 4);
-            int sy1 = Math.Min(Main.maxTilesY - 1, y1 + 4);
+            // Expand scanned box by 16 tiles on each side so fast flight reuses the cache without sync draw-thread spikes
+            int sx0 = Math.Max(0, x0 - 16);
+            int sy0 = Math.Max(0, y0 - 16);
+            int sx1 = Math.Min(Main.maxTilesX - 1, x1 + 16);
+            int sy1 = Math.Min(Main.maxTilesY - 1, y1 + 16);
 
             int tSolid = _seaPrismTileType;
             int tC1 = _seaPrismCrystalType;

@@ -861,8 +861,16 @@ namespace UltraOptimizer
                 }
                 else if (launcherRecTier == "high")
                 {
-                    detectedTier = DeviceProfileMode.Mobile;
-                    reason = "Android Mobile (Launcher: high)";
+                    if (topo.HasPrimeCores && topo.MaxMhz >= 2850 && gib >= 7.5 && cores >= 8)
+                    {
+                        detectedTier = DeviceProfileMode.FlagshipOrPC;
+                        reason = $"Android Flagship (Launcher: high, {topo.MaxMhz}MHz/{gib:0.0} GiB)";
+                    }
+                    else
+                    {
+                        detectedTier = DeviceProfileMode.Mobile;
+                        reason = "Android Mobile (Launcher: high)";
+                    }
                     matched = true;
                 }
                 else if (launcherRecTier == "mid")
@@ -1303,7 +1311,10 @@ namespace UltraOptimizer
                 {
                     Path.Combine(savePath, "tModLoader-Logs", "client.log"),
                     Path.Combine(savePath, "Logs", "client.log"),
-                    Path.Combine(savePath, "client.log")
+                    Path.Combine(savePath, "Logs", "game-process.log"),
+                    Path.Combine(savePath, "tModLoader-Logs", "game-process.log"),
+                    Path.Combine(savePath, "client.log"),
+                    Path.Combine(savePath, "game-process.log")
                 };
 
                 for (int c = 0; c < candidates.Length; c++)
@@ -1349,7 +1360,10 @@ namespace UltraOptimizer
                             }
                         }
                     }
-                    break;
+
+                    // Keep checking fallback logs if the first file existed but lacked GPU/renderer lines
+                    if (!string.IsNullOrEmpty(clues.Renderer) || !string.IsNullOrEmpty(clues.GpuProfileLine))
+                        break;
                 }
             }
             catch (Exception)

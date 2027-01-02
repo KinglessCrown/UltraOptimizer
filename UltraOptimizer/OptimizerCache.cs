@@ -215,6 +215,8 @@ namespace UltraOptimizer
         public static UniversalWeaponFxMode ActiveUniversalWeaponFx = UniversalWeaponFxMode.Off;
         public static bool OptimizeFargoSouls = true;
         public static bool HideCombatText = false;
+        public static bool OptimizeStormAndRain = false;
+        public static bool AggregateDamageNumbers = false;
         public static int CwrMeleeSwingScopeDepth;
         public static int SuppressOtherPlayerProjFxDepth;
         public static int SuppressOtherPlayerAudioDepth;
@@ -482,24 +484,23 @@ namespace UltraOptimizer
                 if (PreserveVanillaVisuals || IsCalmFlagshipOrPC)
                     return LightingOverrideMode.Unchanged;
 
+                // Changing Lighting.Mode live invokes Lighting._activeEngine.Clear(), which wipes the
+                // lightmap to black and invalidates cached offscreen render targets for 1-2 frames under
+                // MobilePerfSuite (BlurAhead + RenderTargetCache + GLES offscreen discard).
+                // Therefore Auto mode must stay steady per profile/hardware and NEVER flap on AdaptiveStress.
                 DeviceProfileMode eff = EffectiveProfile;
                 if (eff == DeviceProfileMode.FlagshipOrPC)
-                    return AdaptiveStressHeavy && AnyBossAlive ? LightingOverrideMode.White : LightingOverrideMode.Unchanged;
+                    return LightingOverrideMode.Unchanged;
 
                 if (eff == DeviceProfileMode.VanillaBossBoost)
-                    return AdaptiveStressHeavy ? LightingOverrideMode.BossRetro : LightingOverrideMode.BossWhite;
+                    return LightingOverrideMode.BossWhite;
 
                 if (eff == DeviceProfileMode.MaxFPS || eff == DeviceProfileMode.UltraLow)
-                    return (AnyBossAlive && (AdaptiveStressHeavy || IsWeakCpu)) ? LightingOverrideMode.Retro : LightingOverrideMode.White;
-
-                // Mobile: stay Unchanged while calm on mid/high CPU, step to White on weak CPUs, bosses, or FPS dips
-                if (IsWeakCpu)
-                    return (AnyBossAlive && AdaptiveStressHeavy) ? LightingOverrideMode.Retro : LightingOverrideMode.White;
-
-                if (AnyBossAlive || AdaptiveStressActive)
                     return LightingOverrideMode.White;
 
-                return LightingOverrideMode.Unchanged;
+                // Mobile: stay steadily Unchanged on mid/high CPUs (and steadily White on weak CPUs);
+                // never ping-pong Color <-> White on AdaptiveStress dips or biome transitions.
+                return IsWeakCpu ? LightingOverrideMode.White : LightingOverrideMode.Unchanged;
             }
         }
 
@@ -1165,7 +1166,9 @@ namespace UltraOptimizer
         public static float ItemMinX, ItemMaxX, ItemMinY, ItemMaxY;
         public static float ProjMinX, ProjMaxX, ProjMinY, ProjMaxY;
         public static float HostileProjMinX, HostileProjMaxX, HostileProjMinY, HostileProjMaxY;
+        public static float RainMinX, RainMaxX, RainMinY, RainMaxY;
         public static int LightMinTileX, LightMaxTileX, LightMinTileY, LightMaxTileY;
+        public static bool HasValidViewportBounds => _boundsValid;
 
         public static bool ActiveNpcCull;
         public static bool ActiveWormSegmentCull;
@@ -1893,6 +1896,8 @@ namespace UltraOptimizer
             UniversalWeaponFx = vis.UniversalWeaponFx;
             OptimizeFargoSouls = vis.OptimizeFargoSouls;
             HideCombatText = vis.HideCombatText;
+            OptimizeStormAndRain = vis.OptimizeStormAndRain;
+            AggregateDamageNumbers = vis.AggregateDamageNumbers;
 
             BossRenderTargetCadence = adv.BossRenderTargetCadence;
             BossSkyMode = adv.BossSkyMode;
@@ -2120,6 +2125,11 @@ namespace UltraOptimizer
             HostileProjMinY = y - hostilePad;
             HostileProjMaxY = b + hostilePad;
 
+            RainMinX = x - 256f;
+            RainMaxX = r + 256f;
+            RainMinY = y - 640f;
+            RainMaxY = b + 128f;
+
             // +18 tiles (+288px) guarantees light propagation reaches every on-screen tile identically
             const float lightPad = 288f;
             LightMinTileX = (int)MathF.Floor((x - lightPad) * (1f / 16f));
@@ -2251,6 +2261,8 @@ namespace UltraOptimizer
             ActiveUniversalWeaponFx = UniversalWeaponFxMode.Off;
             OptimizeFargoSouls = true;
             HideCombatText = false;
+            OptimizeStormAndRain = false;
+            AggregateDamageNumbers = false;
 
             BossRenderTargetCadence = BossRtCadenceMode.Off;
             BossSkyMode = BossSkyDetailMode.Full;

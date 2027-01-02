@@ -355,9 +355,11 @@ namespace UltraOptimizer.Systems
                 alphas = _getLavaAlpha?.Invoke();
                 if (alphas != null)
                 {
-                    // Self-heal every 90 ticks (~1.5s) against any silent GPU FBO discard while still cutting ~98.5% of RT switches,
-                    // and check Resource Pack Textures[0].Value swaps every 30 ticks instead of every draw frame.
-                    bool periodicRefresh = unchecked(tick - _lastLavaRefreshTick) >= 90u;
+                    // Self-heal every 600 ticks (~10s) when near/below Cavern depth against any silent GPU FBO discard
+                    // (avoiding a 1.5s periodic 4-RT hitch on surface/arena play; focus loss, IsContentLost, resize,
+                    // texture swaps, and LavaAlpha changes still invalidate immediately).
+                    bool nearCavernOrDeeper = Main.screenPosition.Y + Main.screenHeight >= Main.rockLayer * 16.0 - 400.0;
+                    bool periodicRefresh = nearCavernOrDeeper && unchecked(tick - _lastLavaRefreshTick) >= 600u;
                     bool texSwapped = false;
                     if (!periodicRefresh && (!_lavaRtClean || _lastLavaBaseTex0 == null || unchecked(tick - _lastLavaTexCheckTick) >= 30u))
                     {

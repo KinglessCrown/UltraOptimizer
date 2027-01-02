@@ -739,10 +739,13 @@ namespace UltraOptimizer.Systems
             }
             else
             {
-                // Keep safe headroom below a 60 FPS cap so steady 58-60 FPS always reaches Level 0 (Full Quality)
+                // Keep safe headroom below a 60 FPS cap so steady 58-60 FPS always reaches Level 0 (Full Quality).
+                // On uncapped 90/120 Hz devices, do NOT inflate the stress ceiling to 75-85 FPS when the player's
+                // target is <= 55 FPS (e.g. default 45): smooth 65-85 FPS gameplay must stay calmly at Level 0.
+                // Only scale the ceiling above 57.5 FPS if the user explicitly configured a > 55 FPS target.
                 targetFloor = uncapped ? configuredThreshold : Math.Min(configuredThreshold, 51f);
-                ceiling = uncapped
-                    ? Math.Max(targetFloor + 20f, Math.Min(_observedPeakFps - 3f, targetFloor + 40f))
+                ceiling = (uncapped && configuredThreshold > 55f)
+                    ? Math.Max(targetFloor + 12f, Math.Min(_observedPeakFps - 3f, targetFloor + 20f))
                     : 57.5f;
             }
             float span = Math.Max(sub60Cap ? 4f : 6f, ceiling - targetFloor);

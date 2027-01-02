@@ -4,6 +4,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Config;
@@ -73,10 +74,14 @@ namespace UltraOptimizer.Systems
 
         private delegate void OrigProjOnHitNpc(Projectile projectile, NPC target, in NPC.HitInfo hit, int damageDone);
         private delegate void HookProjOnHitNpc(OrigProjOnHitNpc orig, Projectile projectile, NPC target, in NPC.HitInfo hit, int damageDone);
+        private delegate void OrigRainveilModifySun(object self, ref Color tileColor, ref Color backgroundColor);
+        private delegate void HookRainveilModifySun(OrigRainveilModifySun orig, object self, ref Color tileColor, ref Color backgroundColor);
 
-        // Generic WarpBridge cleanup & Brutal boss screen-effect Update() slot table (10 zero-closure slots)
+        // Generic WarpBridge cleanup, atomic owned hooks & Brutal boss screen-effect Update() slot table (10 zero-closure slots)
         private static Action _clearWarpBridge;
+        private static readonly List<IDisposable> _ownedHooks = new(4);
         private static readonly Action[] _brutalScreenUpdates = new Action[10];
+        private static bool _rainveilFaulted;
 
         // 8. Lossless O(1) idle RenderHandle entity-scan guards
         private static bool _projAiHookAttached;
@@ -115,11 +120,12 @@ namespace UltraOptimizer.Systems
             int customBossHooks = SetupOverhaulCustomBossGuards(cwrAsm);
             int swordAnimHooks = SetupSwordAnimationGuards(cwrAsm);
             int idleRenderHooks = SetupIdleRenderHandleGuards(cwr, cwrAsm);
+            int rainveilHooks = SetupRainveilAmbienceGuard(cwrAsm);
 
-            if (cfgOk || scanHooks > 0 || warpOk || hazeHooks > 0 || bossFxHooks > 0 || customBossHooks > 0 || swordAnimHooks > 0 || idleRenderHooks > 0)
+            if (cfgOk || scanHooks > 0 || warpOk || hazeHooks > 0 || bossFxHooks > 0 || customBossHooks > 0 || swordAnimHooks > 0 || idleRenderHooks > 0 || rainveilHooks > 0)
             {
                 Mod.Logger.Info(
-                    $"CalamityOverhaulOpt: active (configSync={cfgOk}, scanCacheHooks={scanHooks}, warpGuard={warpOk}, heatHazeGuards={hazeHooks}, brutalScreenFxGuards={bossFxHooks}, customBossGuards={customBossHooks}, swordAnimHooks={swordAnimHooks}, scopedMeleeSwords={_meleeHeldTypeCount}, idleRenderGuards={idleRenderHooks}).");
+                    $"CalamityOverhaulOpt: active (configSync={cfgOk}, scanCacheHooks={scanHooks}, warpGuard={warpOk}, heatHazeGuards={hazeHooks}, rainveilGuards={rainveilHooks}, brutalScreenFxGuards={bossFxHooks}, customBossGuards={customBossHooks}, swordAnimHooks={swordAnimHooks}, scopedMeleeSwords={_meleeHeldTypeCount}, idleRenderGuards={idleRenderHooks}).");
             }
         }
 
@@ -1867,6 +1873,92 @@ namespace UltraOptimizer.Systems
             OptimizerCache.CwrMeleeSwingScopeDepth = 0;
         }
 
+        // =====================================================================
+        // 9. Calamity Overhaul Rainveil Ambience Guard (PRT Curtain + Storm Tint)
+        //    Purely cosmetic client ambience; RainveilStormSystem lightning hazards
+        //    are completely untouched. Managed atomically via AtomicPatchGroup.
+        // =====================================================================
+        private int SetupRainveilAmbienceGuard(Assembly cwrAsm)
+        {
+            const string patchId = "CalamityOverhaul.RainveilAmbience";
+            using var group = new AtomicPatchGroup();
+            try
+            {
+                const BindingFlags sFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+                const BindingFlags iDecl = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+                Type ambType = cwrAsm.GetType("CalamityOverhaul.Content.GameModes.BrutalMobs.Ambience.Rainveil.RainveilAmbience");
+                Type sysType = cwrAsm.GetType("CalamityOverhaul.Content.GameModes.BrutalMobs.Ambience.Rainveil.RainveilAmbienceSystem");
+                MethodInfo updMethod = ambType?.GetMethod("Update", sFlags, null, Type.EmptyTypes, null);
+                MethodInfo sunMethod = sysType?.GetMethod(
+                    "ModifySunLightColor",
+                    iDecl,
+                    null,
+                    new[] { typeof(Color).MakeByRefType(), typeof(Color).MakeByRefType() },
+                    null);
+
+                if (updMethod == null || updMethod.ReturnType != typeof(void) ||
+                    sunMethod == null || sunMethod.ReturnType != typeof(void))
+                {
+                    group.Rollback(patchId, "CalamityOverhaul", "RainveilAmbience signatures missing", Mod);
+                    return 0;
+                }
+
+                _rainveilFaulted = false;
+                group.Add(new Hook(updMethod, (Action<Action>)OnRainveilUpdate));
+                group.Add(new Hook(sunMethod, (HookRainveilModifySun)OnRainveilModifySunLightColor));
+                return group.Commit(patchId, "CalamityOverhaul", _ownedHooks, "Rainveil curtain + storm tint");
+            }
+            catch (Exception ex)
+            {
+                group.Rollback(patchId, "CalamityOverhaul", ex.Message, Mod);
+                return 0;
+            }
+        }
+
+        private static bool ShouldSkipRainveilAmbience()
+        {
+            if (_rainveilFaulted)
+                return false;
+
+            try
+            {
+                return OptimizerCache.ConfigLoaded &&
+                    OptimizerCache.CutCosmeticFiltersAndWeather &&
+                    !OptimizerCache.IsCalmFlagshipOrPC &&
+                    !OptimizerCache.PreserveVanillaVisuals &&
+                    !Main.gameMenu;
+            }
+            catch (Exception ex)
+            {
+                _rainveilFaulted = true;
+                PatchHealthRegistry.RecordRuntimeTrip(
+                    "CalamityOverhaul.RainveilAmbience",
+                    "CalamityOverhaul",
+                    ex.Message,
+                    ModContent.GetInstance<global::UltraOptimizer.UltraOptimizer>());
+                return false;
+            }
+        }
+
+        private static void OnRainveilUpdate(Action orig)
+        {
+            if (ShouldSkipRainveilAmbience())
+                return;
+            orig();
+        }
+
+        private static void OnRainveilModifySunLightColor(
+            OrigRainveilModifySun orig,
+            object self,
+            ref Color tileColor,
+            ref Color backgroundColor)
+        {
+            if (ShouldSkipRainveilAmbience())
+                return;
+            orig(self, ref tileColor, ref backgroundColor);
+        }
+
         public override void OnWorldUnload()
         {
             RestoreCwrClientConfig();
@@ -1884,6 +1976,13 @@ namespace UltraOptimizer.Systems
 
         public override void Unload()
         {
+            for (int i = _ownedHooks.Count - 1; i >= 0; i--)
+            {
+                try { _ownedHooks[i]?.Dispose(); } catch { }
+            }
+            _ownedHooks.Clear();
+            _rainveilFaulted = false;
+
             RestoreCwrClientConfig();
             try { _clearWarpBridge?.Invoke(); } catch { }
             _clearWarpBridge = null;
